@@ -108,6 +108,144 @@ describe("separation of duties and bindings", () => {
     expect((await t.decide(runId, "approve", reviewer)).ok).toBe(true);
   });
 
+  it("checks bindings as a multiset on the workflow floor, refusing duplicates", async () => {
+    const permissive: ApprovalPolicies = {
+      open: () => ({
+        ok: true,
+        value: {
+          quorum: [{ group: "anyone", required: 1, eligible: [reviewer] }],
+          excluded: [],
+          timers: [],
+        },
+      }),
+      decide: (state, decision) => ({
+        accepted: true,
+        state: { ...state, status: "satisfied" },
+        closed: decision.decision === "approve" ? "satisfied" : "rejected",
+      }),
+    };
+    const factory = await compileWith([
+      {
+        file: ".factory/workflows/two-bindings.yaml",
+        data: {
+          apiVersion: "factory/v1beta1",
+          kind: "WorkflowTemplate",
+          metadata: { name: "dev.two-bindings", version: 1 },
+          extends: "dev.issue-to-pr@1",
+          spec: {
+            approvals: {
+              review: { binds_to: ["triage", "change"] },
+            },
+          },
+        },
+      },
+    ]);
+    const t = await setup({ factory, approvals: permissive });
+    const runId = await t.submit({ workflow: "dev.two-bindings" });
+    await t.drain();
+    const a = (await t.view(runId)).approvals[`${runId}:review:1:approval`];
+    if (a?.bindsTo.length !== 2) throw new Error("expected a two-binding review approval");
+    const [first, second] = a.bindsTo;
+    if (!first || !second) throw new Error("missing bindings");
+    expect(
+      await t.act(runId, {
+        kind: "decide",
+        approvalId: a.approvalId,
+        decision: "approve",
+        bindsTo: [first, first],
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "stale_binding" },
+    });
+    expect(
+      await t.act(runId, {
+        kind: "decide",
+        approvalId: a.approvalId,
+        decision: "approve",
+        bindsTo: [second, first],
+      }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("refuses expired, wrong-approval, and mis-bound decisions in simpleApprovalPolicies", () => {
+    const policies = simpleApprovalPolicies({ approvers: [reviewer] });
+    const change = { name: "change", hash: `sha256:${"a".repeat(64)}` };
+    const spec = { name: "spec", hash: `sha256:${"b".repeat(64)}` };
+    const staleChange = { name: "change", hash: `sha256:${"c".repeat(64)}` };
+    const parties = {
+      requester,
+      initiator: requester,
+      agent: { kind: "bot" as const, id: "factory[bot]" },
+    };
+    const now = 1_700_000_000_000;
+    const opened = policies.open({
+      runId: "run_1",
+      stage: { id: "review", attempt: 1 },
+      approvalId: "apr_1",
+      policyName: "review",
+      policy: {
+        approvers: { static: [`user:${reviewer.id}`] },
+        count: 1,
+        binds_to: ["change", "spec"],
+        timeout: { expire_after: "1h" },
+      },
+      bindsTo: [change, spec],
+      parties,
+      resolverInputs: { owner },
+      now,
+    });
+    if (!opened.ok) throw new Error(opened.error.message);
+    const state = {
+      approvalId: "apr_1",
+      bindsTo: [change, spec],
+      opened: opened.value,
+      decisions: [],
+      status: "open" as const,
+    };
+    const baseDecision = {
+      approvalId: "apr_1",
+      actor: reviewer,
+      decision: "approve" as const,
+      channel: "web" as const,
+      bindsTo: [change, spec],
+      at: now + 1000,
+    };
+    const expiresAt = opened.value.expiresAt as number;
+    expect(policies.decide(state, { ...baseDecision, at: expiresAt }, parties)).toMatchObject({
+      accepted: false,
+      code: "not_open",
+    });
+    expect(policies.decide(state, { ...baseDecision, at: expiresAt + 1 }, parties)).toMatchObject({
+      accepted: false,
+      code: "not_open",
+    });
+    expect(
+      policies.decide(state, { ...baseDecision, approvalId: "apr_other" }, parties),
+    ).toMatchObject({
+      accepted: false,
+      code: "stale_binding",
+    });
+    expect(
+      policies.decide(state, { ...baseDecision, bindsTo: [change, change] }, parties),
+    ).toMatchObject({
+      accepted: false,
+      code: "stale_binding",
+    });
+    expect(
+      policies.decide(state, { ...baseDecision, bindsTo: [staleChange, spec] }, parties),
+    ).toMatchObject({
+      accepted: false,
+      code: "stale_binding",
+    });
+    expect(
+      policies.decide(state, { ...baseDecision, bindsTo: [spec, change] }, parties),
+    ).toMatchObject({
+      accepted: true,
+      closed: "satisfied",
+    });
+  });
+
   it("retries a landed action by its key without acting twice", async () => {
     const t = await setup();
     const runId = await t.submit();

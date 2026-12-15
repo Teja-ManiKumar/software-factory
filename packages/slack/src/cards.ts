@@ -41,11 +41,14 @@ export function decodeCardValue(text: unknown): CardValue | undefined {
   if (!identifier.test(v.run) || !identifier.test(v.approval)) return undefined;
   if (!Array.isArray(v.bindsTo) || !v.bindsTo.length || v.bindsTo.length > 16) return undefined;
   const bindsTo: Binding[] = [];
+  const names = new Set<string>();
   for (const b of v.bindsTo) {
     if (!b || typeof b !== "object") return undefined;
     const { name, hash } = b as Record<string, unknown>;
     if (typeof name !== "string" || !identifier.test(name)) return undefined;
     if (typeof hash !== "string" || !sha256.test(hash)) return undefined;
+    if (names.has(name)) return undefined;
+    names.add(name);
     bindsTo.push({ name, hash });
   }
   return { v: 1, run: v.run, approval: v.approval, bindsTo };

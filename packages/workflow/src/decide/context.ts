@@ -1,4 +1,11 @@
-import type { Actor, EventEnvelope, Principal, Stage, StageInstance } from "@agentrail/contracts";
+import type {
+  Actor,
+  Binding,
+  EventEnvelope,
+  Principal,
+  Stage,
+  StageInstance,
+} from "@agentrail/contracts";
 import type { Fact, Json } from "@agentrail/core";
 import { type ChangeStats, NO_CHANGE, scopeOf, UNKNOWN_CHANGE } from "../cel.ts";
 import type { CompiledWorkflow } from "../compile.ts";
@@ -200,6 +207,15 @@ export function scope(m: DecisionContext, change?: ChangeStats | typeof UNKNOWN_
   const base = runScope(m.s, m.config, m.deps, change ?? changeStatsOf(m.s, m.deps, m.reread));
   const active = m.s.loop;
   return active ? loopScope(base, active.stage.id, active.iteration, active.withoutGain) : base;
+}
+
+/** Bindings are equal when they name the same artifacts with the same hashes, in any order. */
+export function sameBindings(a: readonly Binding[], b: readonly Binding[]): boolean {
+  if (a.length !== b.length) return false;
+  const key = (x: Binding) => `${x.name}\u0000${x.hash}`;
+  const left = a.map(key).sort();
+  const right = b.map(key).sort();
+  return left.every((k, i) => k === right[i]);
 }
 
 export const MIN_REASON = 10;

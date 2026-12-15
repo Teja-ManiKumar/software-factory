@@ -159,8 +159,30 @@ describe("card mode", () => {
       JSON.stringify({ ...value, bindsTo: [{ name: "change", hash: "sha256:nope" }] }),
       JSON.stringify({ ...value, run: "../../admin" }),
       JSON.stringify({ ...value, run: "x".repeat(3000) }),
+      JSON.stringify({
+        ...value,
+        bindsTo: [
+          { name: "change", hash: HASH },
+          { name: "change", hash: HASH },
+        ],
+      }),
+      JSON.stringify({
+        ...value,
+        bindsTo: [
+          { name: "change", hash: HASH },
+          { name: "change", hash: `sha256:${"d".repeat(64)}` },
+        ],
+      }),
     ])
       expect(decodeCardValue(bad)).toBeUndefined();
+    const multi = {
+      ...value,
+      bindsTo: [
+        { name: "change", hash: HASH },
+        { name: "spec", hash: `sha256:${"d".repeat(64)}` },
+      ],
+    };
+    expect(decodeCardValue(encodeCardValue(multi))).toEqual(multi);
   });
 
   it("builds run URLs under the base path, encoding the id", () => {

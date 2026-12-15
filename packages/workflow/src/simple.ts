@@ -17,7 +17,7 @@ import type {
   BudgetPolicy,
   BudgetStatus,
 } from "./contract.ts";
-import { sameAccount } from "./decide/context.ts";
+import { sameAccount, sameBindings } from "./decide/context.ts";
 
 export function memoryBlobStore(): BlobStore & { size(): number } {
   const blobs = new Map<string, { content: Uint8Array; mediaType: string }>();
@@ -109,6 +109,21 @@ export function simpleApprovalPolicies(
     decide(state: ApprovalState, decision, parties: ApprovalParties): ApprovalVerdict {
       if (state.status !== "open")
         return { accepted: false, code: "not_open", message: "the approval is closed" };
+      if (state.opened.expiresAt !== undefined && decision.at >= state.opened.expiresAt)
+        return { accepted: false, code: "not_open", message: "the approval has expired" };
+      if (decision.approvalId !== state.approvalId)
+        return {
+          accepted: false,
+          code: "stale_binding",
+          message: `the decision is for approval ${decision.approvalId}`,
+        };
+      if (!sameBindings(decision.bindsTo, state.bindsTo))
+        return {
+          accepted: false,
+          code: "stale_binding",
+          message:
+            "the decision was made on a different version of the artifacts than the approval is bound to",
+        };
       // As in @agentrail/approvals: the requester may withdraw (reject) though excluded.
       const withdrawing = decision.decision === "reject" && same(decision.actor, parties.requester);
       if (

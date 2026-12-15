@@ -34,6 +34,7 @@ import {
   MIN_REASON,
   refuse,
   sameAccount,
+  sameBindings,
   samePrincipal,
   sameStage,
   scope,
@@ -543,12 +544,6 @@ function lineComments(given: readonly LineComment[] | undefined): LineComment[] 
   }
   if (out.length > 200) refuse("invalid_decision", "A decision carries at most 200 line comments.");
   return out;
-}
-
-function sameBindings(a: readonly Binding[], b: readonly Binding[]) {
-  return (
-    a.length === b.length && a.every((x) => b.some((y) => y.name === x.name && y.hash === x.hash))
-  );
 }
 
 export function excludedReviewer(m: DecisionContext, a: ApprovalRecord, actor: Principal): boolean {
