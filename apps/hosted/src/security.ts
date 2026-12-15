@@ -78,8 +78,14 @@ export function security() {
         ? value
         : undefined;
     },
+    isHttps(req: Request) {
+      if (origin) return origin.protocol === "https:";
+      if (e.TRUST_PROXY === "1" && req.headers.get("x-forwarded-proto") === "https") return true;
+      return new URL(req.url).protocol === "https:";
+    },
     cookie(name: string, value: string, origin: string) {
-      return `${name}=${value ? `${value}.${sign(name, value)}` : ""}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${value ? 604800 : 0}${origin.startsWith("https:") ? "; Secure" : ""}`;
+      const secure = origin.startsWith("https:") || e.NODE_ENV === "production";
+      return `${name}=${value ? `${value}.${sign(name, value)}` : ""}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${value ? 604800 : 0}${secure ? "; Secure" : ""}`;
     },
   };
 }

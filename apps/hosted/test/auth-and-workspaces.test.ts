@@ -1,7 +1,8 @@
 import type { RunDetailResponse } from "@agentrail/contracts";
+import { HSTS_HEADER } from "@agentrail/server";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createHostedApp } from "../src/index.ts";
-import { dummyPasswordHash, matchesPassword, passwordHash } from "../src/security.ts";
+import { dummyPasswordHash, matchesPassword, passwordHash, security } from "../src/security.ts";
 import { type Fixture, fixture, model, repo } from "./fixture.ts";
 
 let f: Fixture;
@@ -176,9 +177,80 @@ it("uses Render's public origin and trusts internal hosts only for the probe", a
     );
     expect(r.status).toBe(201);
     expect(r.headers.getSetCookie()[0]).toContain("Secure");
+    expect(r.headers.get("strict-transport-security")).toBe(HSTS_HEADER);
   } finally {
     if (prior === undefined) delete process.env.TRUST_PROXY;
     else process.env.TRUST_PROXY = prior;
+  }
+});
+
+it("emits HSTS only on HTTPS responses and forces Secure cookies in production", async () => {
+  const plain = await f.client().request("GET", "/healthz", undefined, {
+    "x-forwarded-proto": "https",
+  });
+  expect(plain.headers.get("strict-transport-security")).toBeNull();
+
+  const directHttps = await f.app.fetch(
+    new Request("https://127.0.0.1/api/hosted/session", { headers: { host: "127.0.0.1" } }),
+  );
+  expect(directHttps.headers.get("strict-transport-security")).toBe(HSTS_HEADER);
+
+  const oldNodeEnv = process.env.NODE_ENV;
+  const oldSecret = process.env.HOSTED_SESSION_SECRET;
+  const oldOrigin = process.env.HOSTED_PUBLIC_ORIGIN;
+  const oldKms = process.env.HOSTED_KMS_MASTER_KEY;
+  try {
+    process.env.NODE_ENV = "production";
+    process.env.HOSTED_SESSION_SECRET = "test-production-session-secret";
+    const prodGuard = security();
+    expect(prodGuard.cookie("sf_hosted_session", "tok_1", "http://127.0.0.1:7347")).toContain(
+      "; Secure",
+    );
+    expect(prodGuard.cookie("sf_hosted_session", "", "http://127.0.0.1:7347")).toContain(
+      "; Secure",
+    );
+
+    const prodReg = await f.client().request("POST", "/api/hosted/auth/register", {
+      email: "prod-cookie@example.test",
+      name: "Prod",
+      password: "test-password",
+    });
+    expect(prodReg.status).toBe(201);
+    const cookies = prodReg.headers.getSetCookie();
+    expect(cookies.length).toBeGreaterThan(0);
+    expect(cookies.every((c) => c.includes("; Secure"))).toBe(true);
+
+    process.env.HOSTED_PUBLIC_ORIGIN = "https://factory.example.test";
+    process.env.HOSTED_KMS_MASTER_KEY = "a".repeat(64);
+    const configured = await fixture();
+    try {
+      const res = await configured.app.fetch(
+        new Request("http://127.0.0.1/api/hosted/session", {
+          headers: { host: "factory.example.test" },
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get("strict-transport-security")).toBe(HSTS_HEADER);
+      const rejected = await configured.app.fetch(
+        new Request("http://127.0.0.1/api/hosted/session", {
+          headers: { host: "wrong.example.test" },
+        }),
+      );
+      expect(rejected.status).toBe(403);
+      expect(rejected.headers.get("strict-transport-security")).toBe(HSTS_HEADER);
+    } finally {
+      await configured.close();
+    }
+  } finally {
+    for (const [key, value] of Object.entries({
+      NODE_ENV: oldNodeEnv,
+      HOSTED_SESSION_SECRET: oldSecret,
+      HOSTED_PUBLIC_ORIGIN: oldOrigin,
+      HOSTED_KMS_MASTER_KEY: oldKms,
+    })) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
 

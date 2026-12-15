@@ -89,9 +89,11 @@ describe("security headers", () => {
       await request(API_ROUTES.runs, { host: "evil.example" }),
       await request(API_ROUTES.events),
     ];
-    for (const res of responses)
+    for (const res of responses) {
       for (const [name, value] of Object.entries(SECURITY_HEADERS))
         expect(res.headers.get(name), `${res.url} ${name}`).toBe(value);
+      expect(res.headers.get("strict-transport-security")).toBeNull();
+    }
     api.closeStreams();
     await responses.at(-1)?.body?.cancel();
   });

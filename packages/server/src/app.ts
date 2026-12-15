@@ -209,6 +209,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
 };
 
+/** Emitted only on HTTPS/TLS responses (RFC 6797). */
+export const HSTS_HEADER = "max-age=31536000; includeSubDomains";
+
 /** A transaction-consistent diagnostic snapshot, available on the owner socket. */
 export const OWNER_SNAPSHOT_ROUTE = `${API_PREFIX}/owner/snapshot`;
 
@@ -349,6 +352,11 @@ export function createApp(options: AppOptions) {
     for (const [name, value] of Object.entries(SECURITY_HEADERS))
       if (name !== "content-security-policy" || !c.res.headers.has(name))
         c.res.headers.set(name, value);
+    if (
+      servesTls(team, c.env?.listener ?? "loopback") &&
+      !c.res.headers.has("strict-transport-security")
+    )
+      c.res.headers.set("strict-transport-security", HSTS_HEADER);
     if (
       (c.req.path.startsWith(`${API_PREFIX}/`) || c.req.path === "/healthz") &&
       !c.res.headers.has("cache-control")

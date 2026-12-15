@@ -7,7 +7,7 @@ import {
   MOBILE_WORKSPACE_HEADER,
   parseMobileLoginRequest,
 } from "@agentrail/contracts";
-import { CSP, SECURITY_HEADERS, serveStatic, statusRoutes } from "@agentrail/server";
+import { CSP, HSTS_HEADER, SECURITY_HEADERS, serveStatic, statusRoutes } from "@agentrail/server";
 import { readBytes } from "@agentrail/server/body";
 import type { StoreTransaction } from "@agentrail/store";
 import { Hono } from "hono";
@@ -797,6 +797,8 @@ export async function createHostedApp(options: HostedOptions = {}) {
       }
       for (const [k, v] of Object.entries(SECURITY_HEADERS))
         if (!res.headers.has(k)) res.headers.set(k, v);
+      if (guard.isHttps(req) && !res.headers.has("strict-transport-security"))
+        res.headers.set("strict-transport-security", HSTS_HEADER);
       if (path.startsWith("/api/")) res.headers.set("cache-control", "no-store");
       return res;
     },

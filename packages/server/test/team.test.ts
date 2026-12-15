@@ -22,6 +22,7 @@ import {
   createApp,
   eventDisclosure,
   HEAD_HEADER,
+  HSTS_HEADER,
   memorySource,
   OWNER_SNAPSHOT_ROUTE,
   startServer,
@@ -616,9 +617,13 @@ describe("review P2-R2b fixes", () => {
       const remote = await h.app.fetchOn("tailnet")(wire(path));
       expect(remote.status).toBe(404);
       expect(remote.headers.get("set-cookie")).toBeNull();
+      expect(remote.headers.get("strict-transport-security")).toBe(
+        tls === "tailnet-cert" ? HSTS_HEADER : null,
+      );
       // The refused attempt did not spend the code; the host's browser still can.
       const exchange = await h.app.fetch(local(path));
       expect(exchange.status).toBe(303);
+      expect(exchange.headers.get("strict-transport-security")).toBeNull();
       const cookie = exchange.headers.get("set-cookie") ?? "";
       expect(cookie).toContain("HttpOnly");
       // Loopback is plain HTTP: a Secure cookie would never come back.

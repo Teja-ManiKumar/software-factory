@@ -4,6 +4,7 @@ export {
   CSP,
   createApp,
   HEAD_HEADER,
+  HSTS_HEADER,
   isTimestamp,
   OWNER_SNAPSHOT_ROUTE,
   parseAction,
