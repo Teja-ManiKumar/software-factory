@@ -245,7 +245,12 @@ export function createPullRequestVerifier(deps: PullRequestVerifierDeps): Verify
     const change = {
       ...read.value.change,
       pullRequest: pr,
-      workItem: { id: workItemId, title: pr.title, ...(pr.body ? { body: pr.body } : {}) },
+      workItem: {
+        id: workItemId,
+        title: pr.title,
+        ...(pr.body ? { body: pr.body } : {}),
+        sourceType: PULL_REQUEST_SOURCE,
+      },
     };
     // 3. Configuration from the base revision, never the head. Read every time: a new base is a
     //    new artifact version, verified under that base's configuration (INR-01), and the intake

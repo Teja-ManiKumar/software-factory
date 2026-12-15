@@ -115,6 +115,7 @@ export type PrSpec = {
   author?: { login: string; type: "User" | "Bot" };
   draft?: boolean;
   title?: string;
+  body?: string;
 };
 
 export async function fakePull(repo: FixtureRepo, spec: PrSpec): Promise<FakePR> {
@@ -122,7 +123,7 @@ export async function fakePull(repo: FixtureRepo, spec: PrSpec): Promise<FakePR>
   return {
     number: spec.number,
     title: spec.title ?? `Change ${spec.number}`,
-    body: "A fixture change.",
+    body: spec.body ?? "A fixture change.",
     draft: spec.draft ?? false,
     user: spec.author ?? { login: "octo-dev", type: "User" },
     labels: spec.labels ?? [],

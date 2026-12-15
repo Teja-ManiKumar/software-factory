@@ -238,6 +238,9 @@ export function createGatePassRunner(deps: GatePassRunnerDeps): GatePassRunner {
           id: request.workItem.id,
           title: request.workItem.title,
           ...(request.workItem.body !== undefined && { body: request.workItem.body }),
+          ...(request.workItem.source?.type !== undefined && {
+            sourceType: request.workItem.source.type,
+          }),
         },
       }),
     };

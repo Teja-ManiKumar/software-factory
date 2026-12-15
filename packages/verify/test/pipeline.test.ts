@@ -156,6 +156,40 @@ describe("createPullRequestVerifier", () => {
     }
   });
 
+  it("marks changed_files_match_intent inconclusive when scope comes from the PR body", async () => {
+    const scopedBase = await repo.commit(
+      factoryFiles({
+        ".factory/workflows/verify.pull-request.yaml": `apiVersion: factory/v1beta1
+kind: WorkflowTemplate
+metadata: { name: verify.pull-request, domain: software, version: 1 }
+spec:
+  stages:
+    - id: verify
+      kind: gate
+      gates: [protected_paths, diff_limits, intent_scope]
+  gates:
+    diff_limits: { kind: builtin.diff_limits, max_files: 20, max_lines: 400, enforcement: hard_mandatory }
+    intent_scope: { kind: builtin.changed_files_match_intent, enforcement: hard_mandatory }
+`,
+      }),
+    );
+    const head = await repo.commit({ "src/app.txt": "widened\n" });
+    const { log, verify } = await setup([
+      { number: 99, base: scopedBase, head, labels: LABEL, body: "Scope: **/*" },
+    ]);
+    const out = verified(
+      await verify({ repo: SLUG, number: 99, headSha: head }, { signal: signal() }),
+    );
+    expect(out.outcome).toBe("inconclusive");
+    const row = evidenceRows(log.events, out.artifactHash, out.passId).find(
+      (r) => r.name === "intent_scope",
+    );
+    expect(row).toMatchObject({
+      result: "inconclusive",
+      summary: "Cannot verify intent scope from the pull request body (author-controlled)",
+    });
+  });
+
   it("fails a PR that touches a protected path, and blocks the run as gate_failed", async () => {
     const head = await repo.commit({ ".github/workflows/ci.yml": "on: push\n" });
     const { gh, log, verify } = await setup([{ number: 8, base, head, labels: LABEL }]);

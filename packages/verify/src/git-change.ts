@@ -50,7 +50,9 @@ export type ChangeReadRequest = {
   git: GitChange;
   /** The artifact's hash (`GitChange`'s hash): gate results bind to it. */
   hash: string;
-  workItem?: Pick<WorkItem, "id" | "title" | "body" | "labels">;
+  workItem?: Pick<WorkItem, "id" | "title" | "body" | "labels"> & {
+    source?: Pick<WorkItem["source"], "type">;
+  };
   author?: ChangeAuthor;
 };
 
@@ -326,6 +328,7 @@ export function gitChangeSource(options: GitChangeSourceOptions): ChangeSource {
                 id: work.id,
                 title: work.title,
                 ...(work.body === undefined ? {} : { body: work.body }),
+                ...(work.source?.type === undefined ? {} : { sourceType: work.source.type }),
               },
             }
           : {}),

@@ -65,7 +65,7 @@ export type Change = {
   author: ChangeAuthor;
   labels: string[];
   /** The work item the change claims to address, when known (for dedupe and intent checks). */
-  workItem?: { id: string; title: string; body?: string };
+  workItem?: { id: string; title: string; body?: string; sourceType?: string };
 };
 
 /** Reads the change's content. Implementations fetch lazily and cache. */

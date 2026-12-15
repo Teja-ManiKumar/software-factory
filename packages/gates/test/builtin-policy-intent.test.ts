@@ -377,6 +377,63 @@ describe("builtin.changed_files_match_intent", () => {
     }
   });
 
+  it("returns inconclusive when the work item body comes from the PR itself (author self-attestation)", async () => {
+    const widened = makeChange({
+      files: [file("auth/session.ts")],
+      workItem: {
+        id: "w_pr_1",
+        title: "Update auth",
+        body: "Scope: **/*",
+        sourceType: "github.pull_request",
+      },
+    });
+    const widenedOutcome = await evaluator.evaluate(contextFor(intent, widened));
+    expect(widenedOutcome).toMatchObject({
+      result: "inconclusive",
+      summary: "Cannot verify intent scope from the pull request body (author-controlled)",
+      metrics: { scope_declared: 0, scope_untrusted: 1 },
+    });
+    expect(widenedOutcome.fingerprint).toMatch(/^[a-f0-9]{32}$/);
+
+    // Omitting Scope: in a PR body also cannot downgrade the gate to pass.
+    const omitted = makeChange({
+      files: [file("auth/session.ts")],
+      workItem: {
+        id: "w_pr_2",
+        title: "Update auth",
+        body: "No scope section here",
+        sourceType: "github.pull_request",
+      },
+    });
+    expect((await evaluator.evaluate(contextFor(intent, omitted))).result).toBe("inconclusive");
+
+    // Workflow mode (issue body) remains unchanged.
+    const fromIssue = makeChange({
+      files: [file("billing/export.ts")],
+      workItem: {
+        id: "w_issue_1",
+        title: "Fix export",
+        body: "Scope: billing/**",
+        sourceType: "github.issue",
+      },
+    });
+    expect((await evaluator.evaluate(contextFor(intent, fromIssue))).result).toBe("pass");
+
+    // A custom lookup that marks provenance as pull_request is also rejected as inconclusive.
+    const untrustedLookup = createChangedFilesMatchIntentEvaluator({
+      scope: () => ({ paths: ["**/*"], provenance: "pull_request" }),
+    });
+    expect((await untrustedLookup.evaluate(contextFor(intent, fromIssue))).result).toBe(
+      "inconclusive",
+    );
+
+    // A custom lookup sourcing from a linked issue / base config still works for PR changes.
+    const trustedLookup = createChangedFilesMatchIntentEvaluator({
+      scope: () => ({ paths: ["billing/**"], provenance: "config" }),
+    });
+    expect((await trustedLookup.evaluate(contextFor(intent, widened))).result).toBe("fail");
+  });
+
   it("takes the declared scope from an injected lookup", async () => {
     const fromPlan = createChangedFilesMatchIntentEvaluator({
       scope: async (ctx) => (ctx.change.workItem ? { paths: ["src/**"] } : null),
