@@ -174,20 +174,24 @@ spec:
       }),
     );
     const head = await repo.commit({ "src/app.txt": "widened\n" });
-    const { log, verify } = await setup([
+    const { gh, log, verify } = await setup([
       { number: 99, base: scopedBase, head, labels: LABEL, body: "Scope: **/*" },
     ]);
-    const out = verified(
-      await verify({ repo: SLUG, number: 99, headSha: head }, { signal: signal() }),
-    );
-    expect(out.outcome).toBe("inconclusive");
-    const row = evidenceRows(log.events, out.artifactHash, out.passId).find(
-      (r) => r.name === "intent_scope",
-    );
-    expect(row).toMatchObject({
-      result: "inconclusive",
-      summary: "Cannot verify intent scope from the pull request body (author-controlled)",
-    });
+    try {
+      const out = verified(
+        await verify({ repo: SLUG, number: 99, headSha: head }, { signal: signal() }),
+      );
+      expect(out.outcome).toBe("inconclusive");
+      const row = evidenceRows(log.events, out.artifactHash, out.passId).find(
+        (r) => r.name === "intent_scope",
+      );
+      expect(row).toMatchObject({
+        result: "inconclusive",
+        summary: "Cannot verify intent scope from the pull request body (author-controlled)",
+      });
+    } finally {
+      await gh.close();
+    }
   });
 
   it("fails a PR that touches a protected path, and blocks the run as gate_failed", async () => {
