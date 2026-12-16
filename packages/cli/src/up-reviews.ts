@@ -183,14 +183,21 @@ export function mergeReviewCheck(
         r.state.toUpperCase() === "DISMISSED" &&
         r.commit_id?.toLowerCase() === change.git.headSha.toLowerCase(),
     );
+    const contributors = view.contributors ?? [];
     const decisions = approval.decisions.filter(
       (vote) =>
         vote.channel !== "github_review" ||
-        live.some(
-          ({ id, actor }) =>
-            (vote.githubReviewId === undefined ? !dismissedOnHead : vote.githubReviewId === id) &&
-            samePrincipal(actor, vote.actor),
-        ),
+        ((vote.githubLogin === undefined ||
+          !contributors.some((c) =>
+            directory
+              ? directory.samePerson(c, { kind: "user", id: vote.githubLogin as string })
+              : c.id.toLowerCase() === vote.githubLogin?.toLowerCase(),
+          )) &&
+          live.some(
+            ({ id, actor }) =>
+              (vote.githubReviewId === undefined ? !dismissedOnHead : vote.githubReviewId === id) &&
+              samePrincipal(actor, vote.actor),
+          )),
     );
     if (
       !quorumMet(

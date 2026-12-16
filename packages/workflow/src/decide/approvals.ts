@@ -161,9 +161,11 @@ export function independentApproval(m: DecisionContext, a: ApprovalRecord) {
   if (a.auto) return false;
   const eligible: Principal[] = [];
   for (const d of a.decisions) {
+    const proof =
+      d.githubLogin !== undefined ? ({ kind: "github", login: d.githubLogin } as const) : undefined;
     if (
       (d.decision === "approve" || d.decision === "edit") &&
-      !excludedReviewer(m, a, d.actor) &&
+      !excludedReviewer(m, a, d.actor, proof) &&
       (!m.directory || m.directory.can(d.actor, "approvals.decide")) &&
       !eligible.some((x) => samePrincipal(x, d.actor))
     )
@@ -641,7 +643,14 @@ export function decideApproval(
     bindsTo: approval.bindsTo,
     opened: openedOf(approval, policy),
     decisions: prior
-      .filter((d) => !p.contributors.some((c) => sameParty(m, c, d.actor)))
+      .filter(
+        (d) =>
+          !p.contributors.some(
+            (c) =>
+              sameParty(m, c, d.actor) ||
+              (d.githubLogin !== undefined && sameParty(m, c, { kind: "user", id: d.githubLogin })),
+          ),
+      )
       .map((d) => ({
         actor: d.actor,
         decision: d.decision,

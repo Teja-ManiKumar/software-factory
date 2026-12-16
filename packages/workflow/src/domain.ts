@@ -291,6 +291,7 @@ export function runDomain(deps: DomainDeps): Domain<Json, RunViews> {
             views.reviewQueue as unknown as import("./decide/review-previews.ts").ReviewRecord[],
           waitClock: clockFor(views.waitClocks, command.stream),
           key: command.key,
+          ...(command.correlationId === undefined ? {} : { correlationId: command.correlationId }),
           ...(leases ? { leases: { get: (key: string) => leases[key] } } : {}),
         },
       );

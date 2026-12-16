@@ -425,17 +425,23 @@ export function createCoordinator(options: CoordinatorOptions): WorkflowCoordina
         };
         const before = await engine.view(runId);
         if (!before) return fail("not_applicable", `There is no run ${runId}.`);
+        const githubLogin =
+          via?.channel === "github_review" && via.authenticatedBy?.kind === "github"
+            ? via.authenticatedBy.login
+            : undefined;
+        const correlationId =
+          via?.channel === "github_review" &&
+          (via.githubReviewId !== undefined || githubLogin !== undefined)
+            ? `github-review:${via.githubReviewId ?? ""}${githubLogin !== undefined ? `:${githubLogin}` : ""}`
+            : undefined;
         const command = {
           key: `act:${runId}:${key}`,
-          ...(via?.channel === "github_review" &&
-            via.githubReviewId !== undefined && {
-              correlationId: `github-review:${via.githubReviewId}`,
-            }),
+          ...(correlationId !== undefined && { correlationId }),
           stream: runStream(runId),
           actor: envelope,
           body: body as unknown as Json,
         };
-        const preview = await engine.preview(runId, body, envelope);
+        const preview = await engine.preview(runId, body, envelope, correlationId);
         if ("refusal" in preview) {
           // A retried submission of an action that already landed is answered by its receipt.
           const replay = await engine.core.handle(command);

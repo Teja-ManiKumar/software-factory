@@ -146,6 +146,7 @@ export function decideRun(
     book?: BudgetBook;
     /** The key of the command being decided (P2-40b): a live guidance's id is made from it. */
     key?: string;
+    correlationId?: string;
     /**
      * Core's lease rows as the command's transaction read them (P2-F77, M7), for the run's leased
      * attempts: `guide` with `live` goes only to an attempt whose lease is live there. Absent (a
@@ -198,6 +199,7 @@ export function decideRun(
     ...(extra.teamPolicy ? { teamPolicy: extra.teamPolicy } : {}),
     ...(extra.book ? { book: extra.book } : {}),
     ...(extra.key === undefined ? {} : { key: extra.key }),
+    ...(extra.correlationId === undefined ? {} : { correlationId: extra.correlationId }),
     ...(extra.leases === undefined ? {} : { leases: extra.leases }),
     waitClock: extra.waitClock,
     facts: [],

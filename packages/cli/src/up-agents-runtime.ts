@@ -87,6 +87,7 @@ export async function startAgentsRuntime(
     scheduler: ReturnType<typeof createScheduler>;
     intakeStop: AbortController;
     readBack: ReturnType<typeof reader> | undefined;
+    soloIdentities?: Record<string, AgentsInput["owner"]>;
     gate: InputGate;
     blobs: BlobStore;
     modelProxy: ModelProxy;
@@ -130,6 +131,7 @@ export async function startAgentsRuntime(
     scheduler,
     intakeStop,
     readBack,
+    soloIdentities: providedSoloIdentities,
     gate,
     blobs,
     modelProxy,
@@ -204,26 +206,7 @@ export async function startAgentsRuntime(
   }
 
   // 10. GitHub reviews into approvals: a team's through its directory, the lookup Slack uses too.
-  const soloIdentities: Record<string, typeof owner> = { [owner.id.toLowerCase()]: owner };
-  if (readBack && !plan) {
-    try {
-      const res = await readBack.get(`/users/${encodeURIComponent(owner.id)}`);
-      if (res?.ok) {
-        const profile = (await res.json()) as { id?: unknown; login?: unknown };
-        if (
-          typeof profile.id === "number" &&
-          Number.isSafeInteger(profile.id) &&
-          profile.id > 0 &&
-          typeof profile.login === "string" &&
-          profile.login.toLowerCase() === owner.id.toLowerCase()
-        ) {
-          soloIdentities[`github:${profile.id}`] = owner;
-        }
-      }
-    } catch {
-      // Best-effort lookup; without a verified numeric id binding, id-bearing reviews fail closed.
-    }
-  }
+  const soloIdentities = providedSoloIdentities ?? { [owner.id.toLowerCase()]: owner };
   const reviews =
     readBack &&
     createReviewBridge({

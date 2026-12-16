@@ -48,6 +48,8 @@ export type DecisionContext = {
   reread?: boolean;
   /** The key of the command being decided: what a live guidance's id is made from. */
   key?: string;
+  /** The command's correlationId, mirrored onto synthetic events folded during decision. */
+  correlationId?: string;
   /** Core's lease rows as this command's transaction read them (P2-F77): live guidance reads them. */
   leases?: LeaseRows;
   waitClock?: import("../wait.ts").RunClock | undefined;
@@ -82,6 +84,7 @@ export function synthetic(m: DecisionContext, type: string, payload: unknown): E
     stream: m.stream,
     actor: m.actor,
     occurredAt: m.iso,
+    ...(m.correlationId === undefined ? {} : { correlationId: m.correlationId }),
     payload,
   };
 }

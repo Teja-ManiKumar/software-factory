@@ -149,6 +149,7 @@ export type ApprovalRecord = {
   dismissedReview?: true;
   decisions: {
     githubReviewId?: number;
+    githubLogin?: string;
     actor: Principal;
     decision: Decision;
     channel: ApprovalDecidedPayload["channel"];
@@ -1340,10 +1341,15 @@ export function reduceRun(
       const p = e.payload;
       const a = s.approvals[p.approvalId];
       const review =
-        p.channel === "github_review" && e.correlationId?.match(/^github-review:(\d+)$/);
+        p.channel === "github_review"
+          ? e.correlationId?.match(/^github-review:(?:(\d+)(?::(.+))?|:(.+))$/)
+          : undefined;
+      const githubReviewId = review?.[1] ? Number(review[1]) : undefined;
+      const githubLogin = review?.[2] ?? review?.[3];
       if (a)
         a.decisions.push({
-          ...(review && { githubReviewId: Number(review[1]) }),
+          ...(githubReviewId !== undefined && { githubReviewId }),
+          ...(githubLogin !== undefined && { githubLogin }),
           actor: actorPrincipal(e),
           decision: p.decision,
           channel: p.channel,

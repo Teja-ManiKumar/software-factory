@@ -753,7 +753,12 @@ export function workflowEngine(options: WorkflowEngineOptions) {
       return ((await core.projections("")).active as string[] | null) ?? [];
     },
     /** What the decider would do with `body` now, without recording anything. */
-    async preview(runId: string, body: RunCommand, actor: Actor): Promise<Decision> {
+    async preview(
+      runId: string,
+      body: RunCommand,
+      actor: Actor,
+      correlationId?: string,
+    ): Promise<Decision> {
       await prepare(runId);
       const views = (await core.projections(runStream(runId))) as Record<string, unknown>;
       const policy = deps.teamPolicy ? (deps.teamPolicy.view(views) ?? { version: 0 }) : undefined;
@@ -769,6 +774,7 @@ export function workflowEngine(options: WorkflowEngineOptions) {
           waitClock: clockFor(views.waitClocks, runStream(runId)),
           ...(policy ? { teamPolicy: policy } : {}),
           book: budgetBookOf(views[BUDGET_BOOK]),
+          ...(correlationId === undefined ? {} : { correlationId }),
         },
       );
     },

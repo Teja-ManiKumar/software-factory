@@ -371,6 +371,8 @@ for (const state of ["CHANGES_REQUESTED", "COMMENTED"]) {
 
 it("prevents recycled-login impersonation in solo mode when reviews carry numeric GitHub ids", async () => {
   const { t, review } = await waitingReview();
+  const [runId] = await t.engine.active();
+  if (!runId) throw Error("missing active run");
   const warnings: string[] = [];
   const reviews = [
     {
@@ -420,4 +422,95 @@ it("prevents recycled-login impersonation in solo mode when reviews carry numeri
     state: "APPROVED",
   });
   expect(await bridge.poll()).toBe(1);
+  expect(Object.values((await t.view(runId)).approvals)[0]?.decisions[0]?.githubLogin).toBe(
+    "reviewer-renamed",
+  );
+});
+
+it("enforces login exclusions on solo guidance and post-approval contributor independence", async () => {
+  const { t, review } = await waitingReview();
+  const id = (await t.engine.active())[0];
+  if (!id) throw Error("missing active run");
+  const approval = Object.values((await t.view(id)).approvals)[0];
+  if (!approval) throw Error("missing approval");
+
+  // Solo guidance from a numeric-id eligible principal whose GitHub login is the requester is refused.
+  const guidanceVia: ReviewDelivery = {
+    channel: "github_review",
+    reviewApprovalId: approval.approvalId,
+    authenticatedBy: { kind: "github", login: "requester", id: 12345 },
+  };
+  const refusedGuidance = await t.coordinator.act(
+    id,
+    { kind: "guide", message: "Requester trying to steer via numeric-id review guidance." },
+    reviewer,
+    "guidance-excluded-login",
+    guidanceVia,
+  );
+  expect(refusedGuidance.ok).toBe(false);
+
+  // An approval cast by a numeric-id principal records its GitHub login proof so a later
+  // contributor entry under that login is detected by mergeReviewCheck / independence checks.
+  const reviews = [
+    {
+      ...review,
+      id: 201,
+      user: { login: "reviewer-login", id: 12345, type: "User" },
+      state: "APPROVED",
+    },
+  ];
+  const bridge = createReviewBridge({
+    get: async () => new Response(JSON.stringify(reviews), { status: 200 }),
+    runs: t.engine,
+    coordinator: t.coordinator,
+    identities: { "github:12345": reviewer },
+    onWarning: () => {},
+  });
+  expect(await bridge.poll()).toBe(1);
+  const after = await t.view(id);
+  const recorded = Object.values(after.approvals)[0];
+  expect(recorded?.status).toBe("satisfied");
+  expect(recorded?.decisions[0]?.githubLogin).toBe("reviewer-login");
+
+  // If the same reviewer is subsequently recorded as a contributor by GitHub login,
+  // mergeReviewCheck refuses to treat the numeric-id vote as independent quorum.
+  const github = createGitHubClient({
+    baseUrl: "https://api.github.example",
+    tokenProvider: { getToken: async () => ({ ok: true as const, value: "t" }) },
+    fetch: async () =>
+      new Response(JSON.stringify(reviews), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  });
+  const verify = mergeReviewCheck({
+    github,
+    view: async (runId) => {
+      const v = await t.view(runId);
+      return { ...v, contributors: [{ kind: "user", id: "reviewer-login" }] };
+    },
+    identities: { "github:12345": reviewer },
+  });
+  const change = gitChangeOf(after);
+  const pull = latestPull(after);
+  if (!change || !pull || !recorded) throw Error("missing change or pull");
+  const checked = await verify(
+    {
+      runId: id,
+      stage: { id: "merge", attempt: 1 },
+      idempotencyKey: "k",
+      effect: "github.merge_pr",
+      workItem: after.workItem,
+      params: {},
+      change,
+      approval: {
+        approvalId: recorded.approvalId,
+        bindsTo: recorded.bindsTo,
+      },
+    },
+    pull.number,
+    new AbortController().signal,
+  );
+  expect(checked?.ok).toBe(false);
+  expect(checked?.error.code).toBe("review_quorum_lost");
 });
