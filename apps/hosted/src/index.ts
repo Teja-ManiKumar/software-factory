@@ -44,7 +44,10 @@ import {
   callbackPath,
   completeMobileSsoTransaction,
   exchangeMobileSso,
+  launchMobileSso,
+  launchPath,
   type MobileSsoOptions,
+  mobileSsoCookie,
   pendingMobileSso,
   readMobileSsoCookie,
   startMobileSso,
@@ -463,10 +466,19 @@ export async function createHostedApp(options: HostedOptions = {}) {
       bearer
         ? mobileIdentity(s, bearer, workspaceHeader, directory)
         : identify(s, tx, token, selected, directory);
+    if (path === launchPath && req.method === "GET") {
+      const url = new URL(req.url);
+      const transactionId = url.searchParams.get("transactionId");
+      const launchToken = url.searchParams.get("token");
+      if (!transactionId || !launchToken) fail(401, "Invalid SSO transaction");
+      return storage.catalog.transaction((tx) =>
+        launchMobileSso(tx, transactionId, launchToken, origin, sso),
+      );
+    }
     if (path === callbackPath && req.method === "GET") {
       const transactionId = new URL(req.url).searchParams.get("transactionId");
       if (!transactionId) fail(401, "Provider authentication required");
-      const binding = readMobileSsoCookie(req);
+      const binding = readMobileSsoCookie(req, origin);
       if (!binding) fail(401, "Invalid SSO transaction");
       const pending = await storage.catalog.transaction((tx) =>
         pendingMobileSso(tx, transactionId, binding),
@@ -477,7 +489,12 @@ export async function createHostedApp(options: HostedOptions = {}) {
         redirect.searchParams.set("state", pending.input.state);
         return new Response(null, {
           status: 302,
-          headers: { location: redirect.href, "referrer-policy": "no-referrer" },
+          headers: {
+            location: redirect.href,
+            "referrer-policy": "no-referrer",
+            "cache-control": "no-store",
+            "set-cookie": mobileSsoCookie("", origin),
+          },
         });
       };
       const provider = sso.providers?.find((p) => p.id === pending.input.providerId);
@@ -485,7 +502,16 @@ export async function createHostedApp(options: HostedOptions = {}) {
       const userId = await provider.authenticate(req, transactionId);
       if (!userId) return denyRedirect();
       return catalog(true, (s, tx) =>
-        completeMobileSsoTransaction(tx, s, transactionId, userId, provider.id, directory, binding),
+        completeMobileSsoTransaction(
+          tx,
+          s,
+          transactionId,
+          userId,
+          provider.id,
+          directory,
+          binding,
+          origin,
+        ),
       );
     }
     if (path.startsWith("/api/hosted/mobile/")) {
