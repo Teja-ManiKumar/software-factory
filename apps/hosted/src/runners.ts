@@ -13,6 +13,7 @@ import {
   type Workspace,
 } from "./model.ts";
 import type { HostedDirectory } from "./scim.ts";
+import { sameHash } from "./security.ts";
 import { digest } from "./storage.ts";
 
 export function runnerView(r: RunnerRecord): LocalRunnerView {
@@ -104,12 +105,7 @@ export function enrollmentToken(at = Date.now()) {
     expiresAt: new Date(at + ENROLL_TOKEN_TTL_MS).toISOString(),
   };
 }
-/** Constant-time comparison of two stored hash strings. */
-export function sameHash(a: string, b: string) {
-  const x = Buffer.from(a),
-    y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
+export { sameHash };
 
 export function runnerEligible(runner: RunnerRecord, directory?: HostedDirectory) {
   return !directory || (!!runner.ownerId && directory.eligible(runner.ownerId, runner.generation));

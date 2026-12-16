@@ -30,8 +30,8 @@ import { digest } from "./storage.ts";
  *   `POST /api/hosted/workspaces/:id/runners/device/approve`.
  * - `POST /api/hosted/runner/logout` lets a runner revoke itself.
  *
- * The catalog never holds a usable plaintext token: only hashes of the enrollment token and the
- * device code are stored, and the device flow mints the runner token on the poll that delivers it.
+ * The catalog never holds a usable plaintext token: only hashes of the enrollment token, device
+ * code, and user code are stored, and the device flow mints the runner token on the poll that delivers it.
  */
 export type RunnerPublicRoute = "enroll" | "logout" | "device/start" | "device/poll";
 
@@ -124,11 +124,15 @@ export function startRunnerDevice(s: Catalog, b: Record<string, unknown>, origin
   if (s.runnerDevices.length >= MAX_PENDING_DEVICES) fail(429, "Too many pending runner logins");
   const deviceCode = `sfd_${randomBytes(32).toString("base64url")}`;
   let code = userCode();
-  while (s.runnerDevices.some((r) => r.userCode === code)) code = userCode();
+  let codeHash = digest(code);
+  while (s.runnerDevices.some((r) => r.userCodeHash && sameHash(codeHash, r.userCodeHash))) {
+    code = userCode();
+    codeHash = digest(code);
+  }
   const createdAt = Date.now();
   s.runnerDevices.push({
     deviceCodeHash: digest(deviceCode),
-    userCode: code,
+    userCodeHash: codeHash,
     ...(name && { name }),
     ...(os && { os }),
     ...(arch && { arch }),
@@ -158,7 +162,10 @@ export function approveRunnerDevice(
   if (!code) fail(400, "Invalid userCode");
   const rename = optional(b, "name", 64);
   pruneRunnerDevices(s);
-  const record = s.runnerDevices?.find((r) => r.userCode === code && !r.approved);
+  const codeHash = digest(code);
+  const record = s.runnerDevices?.find(
+    (r) => !r.approved && !!r.userCodeHash && sameHash(codeHash, r.userCodeHash),
+  );
   if (!record) fail(404, "Unknown or expired code");
   // The token stays unissued until the login polls: nothing presents this placeholder hash.
   const runner: RunnerRecord = {

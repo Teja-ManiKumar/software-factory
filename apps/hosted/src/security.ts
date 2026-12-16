@@ -2,6 +2,12 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import { fail } from "./model.ts";
 export const sessionName = "sf_hosted_session",
   workspaceName = "sf_hosted_workspace";
+/** Constant-time comparison of two stored hash strings. */
+export function sameHash(a: string, b: string) {
+  const x = Buffer.from(a),
+    y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 export function passwordHash(password: string) {
   const salt = randomBytes(16).toString("hex");
   return `${salt}.${scryptSync(password, salt, 64).toString("hex")}`;

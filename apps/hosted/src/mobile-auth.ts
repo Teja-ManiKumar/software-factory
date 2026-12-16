@@ -12,7 +12,7 @@ import type { MobileDeviceTokenStore } from "@agentrail/notify";
 import type { StoreTransaction } from "@agentrail/store";
 import { type Catalog, fail, id, publicUser, type User } from "./model.ts";
 import type { HostedDirectory } from "./scim.ts";
-import { dummyPasswordHash, matchesPassword } from "./security.ts";
+import { dummyPasswordHash, matchesPassword, sameHash } from "./security.ts";
 import { digest } from "./storage.ts";
 
 const accessLifetime = 15 * 60_000;
@@ -120,7 +120,7 @@ export function mobileIdentity(
   const hash = digest(bearer);
   const now = Date.now();
   const family = s.deviceFamilies?.find(
-    (f) => f.access === hash && f.accessUntil > now && f.until > now,
+    (f) => sameHash(f.access, hash) && f.accessUntil > now && f.until > now,
   );
   const user = family && s.users.find((u) => u.id === family.userId);
   if (user && directory && !directory.eligible(user.id, family.generation)) return {};
@@ -297,7 +297,12 @@ export async function mobileAuth(
         return Response.json({ error: "Too many login attempts" }, { status: 429 });
       const verified = verifiedLogin ?? verifyMobileLoginPassword(login, s.users);
       const user = verified
-        ? s.users.find((u) => u.id === verified.userId && u.passwordHash === verified.passwordHash)
+        ? s.users.find(
+            (u) =>
+              u.id === verified.userId &&
+              u.passwordHash !== undefined &&
+              sameHash(u.passwordHash, verified.passwordHash),
+          )
         : undefined;
       if (!user || (directory && !directory.active(user.id))) return unauthorized();
       throttle.clearEmail(login.email);
@@ -307,7 +312,11 @@ export async function mobileAuth(
       const refresh = parseMobileRefreshRequest(input);
       if (!refresh) fail(400, "Invalid refresh request");
       const hash = digest(refresh.refreshToken);
-      let f = families.find((row) => row.refresh === hash || row.lastSpent === hash);
+      let f = families.find(
+        (row) =>
+          sameHash(row.refresh, hash) ||
+          (row.lastSpent !== undefined && sameHash(row.lastSpent, hash)),
+      );
       let record = spent[hash];
       if (!record) {
         const legacy = await tx.get("checkpoint", spentKey(hash));
@@ -322,7 +331,7 @@ export async function mobileAuth(
       const user = f && s.users.find((u) => u.id === f.userId);
       if (!f || !user || (directory && !directory.eligible(user.id, f.generation)))
         return unauthorized();
-      const current = f.refresh === hash;
+      const current = sameHash(f.refresh, hash);
       if (current) {
         f.lastSpent = hash;
         spent[hash] = { familyId: f.device.deviceSessionId, until: f.until };
@@ -330,7 +339,7 @@ export async function mobileAuth(
         f.retryUntil = now + retryGrace;
         f.accessUntil = Math.min(now + accessLifetime, f.until);
         f.device.lastUsedAt = new Date(now).toISOString();
-      } else if (hash !== f.lastSpent || now >= (f.retryUntil ?? 0)) {
+      } else if (!f.lastSpent || !sameHash(hash, f.lastSpent) || now >= (f.retryUntil ?? 0)) {
         revoke(f);
         return unauthorized();
       }

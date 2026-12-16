@@ -66,10 +66,10 @@ export type RunnerRecord = Omit<LocalRunnerView, "status"> & {
   enrollTokenHash?: string;
   enrollExpiresAt?: string;
 };
-/** A pending `factory runner login` browser approval. Only the device code's hash is stored. */
+/** A pending `factory runner login` browser approval. Only hashes of the device code and user code are stored. */
 export type RunnerDeviceAuth = {
   deviceCodeHash: string;
-  userCode: string;
+  userCodeHash: string;
   name?: string;
   os?: string;
   arch?: string;

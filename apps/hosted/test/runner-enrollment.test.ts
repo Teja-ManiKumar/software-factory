@@ -174,6 +174,8 @@ it("approves a browser device login once, by role, and delivers the token once",
   });
   const db = await readFile(join(f.dir, "catalog.sqlite"));
   expect(db.includes(login.deviceCode)).toBe(false);
+  expect(db.includes(login.userCode)).toBe(false);
+  expect(db.includes(login.userCode.replace("-", ""))).toBe(false);
   const pending = await poll(login.deviceCode);
   expect(pending.status).toBe(202);
   expect(await pending.json()).toEqual({ status: "pending" });
@@ -280,4 +282,49 @@ it("lets a runner revoke itself", async () => {
     `/api/hosted/workspaces/${w.id}/runners`,
   );
   expect(runners.map((r) => r.name)).toEqual(["other"]);
+});
+
+it("rate-limits failed device approvals per client and user", async () => {
+  const f = await open();
+  const c = f.client();
+  await c.register();
+  const w = await c.workspace("Acme");
+  const approve = `/api/hosted/workspaces/${w.id}/runners/device/approve`;
+  const started = (await (await post(f, "device/start", {})).json()) as Started;
+
+  const other = f.client();
+  await other.register("other@example.test");
+  await c.json(
+    "POST",
+    `/api/hosted/workspaces/${w.id}/members`,
+    { email: "other@example.test", role: "maintainer" },
+    201,
+  );
+
+  const cookieOf = (client: ReturnType<Fixture["client"]>) =>
+    [...client.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  const attempt = (client: ReturnType<Fixture["client"]>, userCode: string, ip: string) =>
+    f.app.fetch(
+      new Request(f.origin + approve, {
+        method: "POST",
+        headers: {
+          origin: f.origin,
+          "content-type": "application/json",
+          cookie: cookieOf(client),
+        },
+        body: JSON.stringify({ userCode }),
+      }),
+      { incoming: { socket: { remoteAddress: ip } } },
+    );
+
+  // 10 failed guesses from the same user/IP trigger a 429 throttle.
+  for (let i = 0; i < 10; i++)
+    expect((await attempt(c, "ZZZZ-ZZZZ", "198.51.100.20")).status).toBe(404);
+  expect((await attempt(c, started.userCode, "198.51.100.20")).status).toBe(429);
+  // Switching IP does not bypass the user throttle.
+  expect((await attempt(c, started.userCode, "198.51.100.21")).status).toBe(429);
+  // Another user sharing the throttled IP is also blocked.
+  expect((await attempt(other, started.userCode, "198.51.100.20")).status).toBe(429);
+  // Another maintainer from a fresh IP can still approve the genuine code.
+  expect((await attempt(other, started.userCode, "198.51.100.22")).status).toBe(200);
 });

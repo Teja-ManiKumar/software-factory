@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   MOBILE_URL_SCHEME,
   type MobileAuthResponse,
@@ -43,15 +45,22 @@ afterEach(async () => {
 });
 
 async function grant() {
-  const result = await f
-    .client()
-    .json<{ authorizeUrl: string; transactionId: string; expiresAt: string }>(
-      "POST",
-      routes.ssoStart,
-      start,
-    );
+  const started = await f.client().request("POST", routes.ssoStart, start);
+  expect(started.status).toBe(200);
+  const setCookie = started.headers.get("set-cookie") ?? "";
+  expect(setCookie).toMatch(
+    /^__Host-sf_mobile_sso=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=300; Secure$/,
+  );
+  const cookie = setCookie.split(";")[0] ?? "";
+  const result = (await started.json()) as {
+    authorizeUrl: string;
+    transactionId: string;
+    expiresAt: string;
+  };
   expect(Date.parse(result.expiresAt) - Date.now()).toBeGreaterThan(295_000);
-  const denied = await f.app.fetch(new Request(result.authorizeUrl + "&userId=" + userId));
+  const denied = await f.app.fetch(
+    new Request(result.authorizeUrl + "&userId=" + userId, { headers: { cookie } }),
+  );
   expect(denied.status).toBe(302);
   const deniedTarget = new URL(denied.headers.get("location")!);
   expect(deniedTarget.href.split("?")[0]).toBe(start.redirectUri);
@@ -59,9 +68,11 @@ async function grant() {
   expect(deniedTarget.searchParams.get("state")).toBe(start.state);
   expect(deniedTarget.searchParams.get("code")).toBeNull();
   const response = await f.app.fetch(
-    new Request(result.authorizeUrl, { headers: { "x-test-proof": "test-proof" } }),
+    new Request(result.authorizeUrl, { headers: { "x-test-proof": "test-proof", cookie } }),
   );
   expect(response.status).toBe(302);
+  expect(response.headers.get("set-cookie")).toContain("__Host-sf_mobile_sso=;");
+  expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
   const target = new URL(response.headers.get("location")!);
   expect(target.href.split("?")[0]).toBe(start.redirectUri);
   expect(target.searchParams.get("state")).toBe(start.state);
@@ -154,4 +165,52 @@ it("returns 404 when no mobile SSO providers are configured and throttles sso st
   for (let i = 0; i < 10; i++) expect((await attempt("198.51.100.10")).status).toBe(200);
   expect((await attempt("198.51.100.10")).status).toBe(429);
   expect((await attempt("198.51.100.11")).status).toBe(200);
+});
+
+it("refuses mobile SSO callback without the matching __Host- initiator cookie and stores binding hash-only", async () => {
+  const first = await f.client().request("POST", routes.ssoStart, start);
+  expect(first.status).toBe(200);
+  const firstCookie = (first.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  const firstValue = firstCookie.split("=")[1] ?? "";
+  expect(firstValue).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const firstBody = (await first.json()) as { authorizeUrl: string; transactionId: string };
+
+  const db = await readFile(join(f.dir, "catalog.sqlite"));
+  expect(db.includes(firstValue)).toBe(false);
+
+  // Callback with no cookie is refused even with valid provider proof.
+  const noCookie = await f.app.fetch(
+    new Request(firstBody.authorizeUrl, { headers: { "x-test-proof": "test-proof" } }),
+  );
+  expect(noCookie.status).toBe(401);
+
+  // Callback with another transaction's binding cookie is refused (login-CSRF defense).
+  const second = await f.client().request("POST", routes.ssoStart, start);
+  expect(second.status).toBe(200);
+  const secondCookie = (second.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  const wrongCookie = await f.app.fetch(
+    new Request(firstBody.authorizeUrl, {
+      headers: { "x-test-proof": "test-proof", cookie: secondCookie },
+    }),
+  );
+  expect(wrongCookie.status).toBe(401);
+
+  // Duplicate binding cookies are also refused.
+  const duplicateCookie = await f.app.fetch(
+    new Request(firstBody.authorizeUrl, {
+      headers: { "x-test-proof": "test-proof", cookie: `${firstCookie}; ${secondCookie}` },
+    }),
+  );
+  expect(duplicateCookie.status).toBe(401);
+
+  // The genuine initiator cookie still completes the transaction.
+  const valid = await f.app.fetch(
+    new Request(firstBody.authorizeUrl, {
+      headers: { "x-test-proof": "test-proof", cookie: firstCookie },
+    }),
+  );
+  expect(valid.status).toBe(302);
+  const validLocation = valid.headers.get("location");
+  expect(validLocation).toBeTruthy();
+  expect(new URL(validLocation ?? "").searchParams.get("code")).toBeTruthy();
 });
