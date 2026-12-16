@@ -543,8 +543,7 @@ function decide(
   const requesterMay = isRequester && (decision === "reject" || decision === "respond");
   // A numeric GitHub subject may authenticate under a new login before an admin
   // updates the binding. Compare the login shown on the review to legacy events too.
-  const github =
-    directory?.mode === "team" && input.authenticatedBy?.kind === "github" && input.authenticatedBy;
+  const github = input.authenticatedBy?.kind === "github" ? input.authenticatedBy : undefined;
   const exclusions =
     exclusionsOf(actor, state, parties, directory) ??
     (github

@@ -102,4 +102,79 @@ describe("decisionFromGitHubReview", () => {
     if (mapped.kind !== "decision") throw Error("expected a decision");
     expect(policies.decide(state(), mapped.decision, parties)).toMatchObject({ code: "excluded" });
   });
+
+  it("keys solo identities by numeric GitHub id and refuses recycled-login impersonation", () => {
+    const mappedById = decisionFromGitHubReview(
+      review({ user: { login: "bob-renamed", id: 12345 } }),
+      {
+        ...context,
+        identities: { "12345": { kind: "user", id: "bob" } },
+      },
+    );
+    if (mappedById.kind !== "decision") throw Error("expected a decision");
+    expect(mappedById.decision.actor).toEqual({ kind: "user", id: "bob" });
+    expect(mappedById.decision.authenticatedBy).toEqual({
+      kind: "github",
+      login: "bob-renamed",
+      id: 12345,
+    });
+    expect(decideAll(state(), [mappedById.decision]).status).toBe("satisfied");
+
+    const mappedByPrefixedId = decisionFromGitHubReview(
+      review({ user: { login: "bob-renamed", id: 12345 } }),
+      {
+        ...context,
+        identities: { "github:12345": { kind: "user", id: "bob" } },
+      },
+    );
+    if (mappedByPrefixedId.kind !== "decision") throw Error("expected a decision");
+    expect(mappedByPrefixedId.decision.actor).toEqual({ kind: "user", id: "bob" });
+
+    // An attacker registering a recycled login has a different numeric id and must not inherit
+    // the victim principal even when a login-only entry exists in identities.
+    const impersonator = decisionFromGitHubReview(review({ user: { login: "bob", id: 99999 } }), {
+      ...context,
+      identities: {
+        bob: { kind: "user", id: "bob" },
+        "12345": { kind: "user", id: "bob" },
+      },
+    });
+    if (impersonator.kind !== "decision") throw Error("expected a decision");
+    expect(impersonator.decision.actor).toEqual({ kind: "user", id: "github/99999" });
+    expect(policies.decide(state(), impersonator.decision, parties)).toMatchObject({
+      accepted: false,
+      code: "not_eligible",
+    });
+
+    // Without an identities map, a numeric-id review still does not fall back to login-only.
+    const unmapped = decisionFromGitHubReview(
+      review({ user: { login: "bob", id: 99999 } }),
+      context,
+    );
+    if (unmapped.kind !== "decision") throw Error("expected a decision");
+    expect(unmapped.decision.actor).toEqual({ kind: "user", id: "github/99999" });
+    expect(policies.decide(state(), unmapped.decision, parties)).toMatchObject({
+      accepted: false,
+      code: "not_eligible",
+    });
+
+    // Exclusion still catches a requester whose GitHub login matches, even when mapped by numeric id.
+    const requesterById = decisionFromGitHubReview(
+      review({ user: { login: "alice", id: 55555 } }),
+      {
+        ...context,
+        identities: { "55555": { kind: "user", id: "bob" } },
+      },
+    );
+    if (requesterById.kind !== "decision") throw Error("expected a decision");
+    expect(policies.decide(state(), requesterById.decision, parties)).toMatchObject({
+      accepted: false,
+      code: "excluded",
+    });
+
+    // Reject malformed non-positive numeric ids instead of downgrading to login-only matching.
+    expect(
+      decisionFromGitHubReview(review({ user: { login: "bob", id: 0 } }), context),
+    ).toMatchObject({ kind: "ignored", reason: "no_user" });
+  });
 });

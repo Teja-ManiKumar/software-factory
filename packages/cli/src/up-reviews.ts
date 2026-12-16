@@ -62,7 +62,7 @@ export type ReviewBridgeOptions = {
   get: ReturnType<typeof intakeReader>["get"];
   runs: { active(): Promise<string[]>; view(runId: string): Promise<RunView | null> };
   coordinator: Pick<WorkflowCoordinator, "act" | "finishReviews" | "dismissReview">;
-  /** GitHub login (lowercased) → factory principal. Default: `user:<login>`. */
+  /** Solo-mode mapping: numeric GitHub id (`<id>` or `github:<id>`) -> principal, or lowercased login when no id is present. */
   identities?: Record<string, Principal>;
   directory?: () => DirectoryView | Promise<DirectoryView>;
   now?: () => number;
@@ -105,7 +105,13 @@ export function currentPositions(reviews: readonly GitHubReview[]): GitHubReview
   const latest = new Map<string, GitHubReview>();
   for (const review of [...reviews].sort((a, b) => a.id - b.id)) {
     if (!SUBSTANTIVE.has(review.state.toUpperCase())) continue;
-    const who = review.user ? `user:${review.user.login.toLowerCase()}` : `review:${review.id}`;
+    const who = review.user
+      ? typeof review.user.id === "number" &&
+        Number.isSafeInteger(review.user.id) &&
+        review.user.id > 0
+        ? `github:${review.user.id}`
+        : `user:${review.user.login.toLowerCase()}`
+      : `review:${review.id}`;
     latest.set(who, review);
   }
   const rank = (r: GitHubReview) => (r.state.toUpperCase() === "CHANGES_REQUESTED" ? 0 : 1);

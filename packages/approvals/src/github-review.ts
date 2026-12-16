@@ -28,7 +28,7 @@ export type GitHubReviewContext = {
   change: Pick<GitChange, "headSha">;
   /** Resolves the current binding by GitHub account id when both sides carry it. */
   directory?: DirectoryView;
-  /** Phase 1 login mapping. Defaults to the reviewer's GitHub login. */
+  /** Solo-mode mapping keyed by numeric GitHub id (`<id>` or `github:<id>`) when present, or lowercased login when absent. */
   identities?: Record<string, Principal>;
   /** The decision time when the review has no `submitted_at`. */
   receivedAt: number;
@@ -105,21 +105,41 @@ export function decisionFromGitHubReview(
       message:
         "the approval binds more than the change; a GitHub review shows only the change, so decide it in the web app",
     };
+  if (
+    review.user.id !== undefined &&
+    (!Number.isSafeInteger(review.user.id) || review.user.id <= 0)
+  )
+    return {
+      kind: "ignored",
+      reason: "no_user",
+      message: "the review has an invalid author id",
+    };
   const login = review.user.login;
+  const numericId = review.user.id;
   const identity = {
     kind: "github" as const,
     login,
-    ...(review.user.id !== undefined && { id: review.user.id }),
+    ...(numericId !== undefined && { id: numericId }),
   };
   const team = context.directory?.mode === "team" ? context.directory : undefined;
-  const actor = team?.resolve(identity) ??
-    context.identities?.[login.toLowerCase()] ?? { kind: "user", id: login };
+  const own = (key: string): Principal | undefined =>
+    context.identities && Object.hasOwn(context.identities, key)
+      ? context.identities[key]
+      : undefined;
+  // In solo mode, when GitHub provides a numeric user id, resolve only by that stable id and
+  // refuse login-only matches so a recycled username cannot inherit approver eligibility.
+  const soloActor: Principal =
+    numericId !== undefined
+      ? (own(String(numericId)) ??
+        own(`github:${numericId}`) ?? { kind: "user", id: `github/${numericId}` })
+      : (own(login.toLowerCase()) ?? { kind: "user", id: login });
+  const actor = team ? team.resolve(identity) : soloActor;
   const submitted = review.submitted_at ? Date.parse(review.submitted_at) : Number.NaN;
   const body = review.body?.trim();
   const decision: AuthenticatedDecisionInput = {
     approvalId: context.approvalId,
     actor,
-    ...(team && { authenticatedBy: identity }),
+    ...((team || numericId !== undefined) && { authenticatedBy: identity }),
     decision: state === "APPROVED" ? "approve" : "request_changes",
     channel: "github_review",
     bindsTo: context.bindsTo,

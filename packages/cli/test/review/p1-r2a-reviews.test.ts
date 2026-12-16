@@ -3,7 +3,7 @@ import { createGitHubClient } from "@agentrail/github";
 import { gitChangeOf, latestPull, type ReviewDelivery } from "@agentrail/workflow";
 import { expect, it } from "vitest";
 import { reviewer, second, setup } from "../../../workflow/test/fixture.ts";
-import { createReviewBridge, mergeReviewCheck } from "../../src/up-reviews.ts";
+import { createReviewBridge, currentPositions, mergeReviewCheck } from "../../src/up-reviews.ts";
 
 async function waitingReview() {
   const t = await setup();
@@ -368,3 +368,56 @@ for (const state of ["CHANGES_REQUESTED", "COMMENTED"]) {
     expect((await t.checkLog()).matches).toBe(true);
   });
 }
+
+it("prevents recycled-login impersonation in solo mode when reviews carry numeric GitHub ids", async () => {
+  const { t, review } = await waitingReview();
+  const warnings: string[] = [];
+  const reviews = [
+    {
+      ...review,
+      id: 100,
+      user: { login: reviewer.id, id: 99999, type: "User" },
+      state: "APPROVED",
+    },
+  ];
+  const bridge = createReviewBridge({
+    runs: t.engine,
+    coordinator: t.coordinator,
+    identities: {
+      [reviewer.id]: reviewer,
+      "12345": reviewer,
+    },
+    onWarning: (msg) => warnings.push(msg),
+    get: async (path) => Response.json(path.includes("/comments?") ? [] : reviews),
+  });
+
+  // Recycled login with a different numeric id is refused, not attributed to the victim principal.
+  expect(await bridge.poll()).toBe(0);
+  expect(warnings.join(" ")).toMatch(/not an (?:eligible )?approver|not_eligible/i);
+
+  // Keeping distinct numeric ids separate prevents a recycled login from overwriting a prior position.
+  const positions = currentPositions([
+    {
+      id: 1,
+      user: { login: reviewer.id, id: 12345, type: "User" },
+      state: "CHANGES_REQUESTED",
+      commit_id: review.commit_id,
+    },
+    {
+      id: 2,
+      user: { login: reviewer.id, id: 99999, type: "User" },
+      state: "APPROVED",
+      commit_id: review.commit_id,
+    },
+  ]);
+  expect(positions.map((r) => r.id)).toEqual([1, 2]);
+
+  // The genuine reviewer's numeric id still approves even after a GitHub login rename.
+  reviews.push({
+    ...review,
+    id: 101,
+    user: { login: "reviewer-renamed", id: 12345, type: "User" },
+    state: "APPROVED",
+  });
+  expect(await bridge.poll()).toBe(1);
+});
