@@ -29,6 +29,8 @@
  *   transient failure is retried on the next poll.
  */
 
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   decisionFromGitHubReview,
   type GitHubReview,
@@ -64,6 +66,8 @@ export type ReviewBridgeOptions = {
   coordinator: Pick<WorkflowCoordinator, "act" | "finishReviews" | "dismissReview">;
   /** Solo-mode mapping: `github:<id>` -> principal when a numeric id is present, or lowercased login when absent. */
   identities?: Record<string, Principal>;
+  /** Resolves/pins solo identities before processing reviews; returning false keeps reviews pending. */
+  ensureIdentities?: () => Promise<boolean>;
   directory?: () => DirectoryView | Promise<DirectoryView>;
   now?: () => number;
   onWarning(message: string): void;
@@ -118,9 +122,135 @@ export function currentPositions(reviews: readonly GitHubReview[]): GitHubReview
   return [...latest.values()].sort((a, b) => rank(a) - rank(b) || a.id - b.id);
 }
 
+const SOLO_OWNER_PIN_FILE = "solo-owner-github.json";
+
+type SoloOwnerPinStore = { bindings: Record<string, number> };
+
+function readSoloOwnerPins(path: string): SoloOwnerPinStore {
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as { bindings?: unknown };
+    if (!raw || typeof raw !== "object" || !raw.bindings || typeof raw.bindings !== "object")
+      return { bindings: {} };
+    const bindings: Record<string, number> = {};
+    for (const [login, id] of Object.entries(raw.bindings)) {
+      if (typeof id === "number" && Number.isSafeInteger(id) && id > 0)
+        bindings[login.toLowerCase()] = id;
+    }
+    return { bindings };
+  } catch {
+    return { bindings: {} };
+  }
+}
+
+function writeSoloOwnerPin(stateDir: string, login: string, id: number) {
+  const path = join(stateDir, SOLO_OWNER_PIN_FILE);
+  const store = readSoloOwnerPins(path);
+  store.bindings[login.toLowerCase()] = id;
+  try {
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(path, `${JSON.stringify(store, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  } catch {
+    // Best-effort persistence; the in-memory binding remains active for this process.
+  }
+}
+
+/**
+ * Resolves and pins the solo owner's numeric GitHub user ID in `stateDir` so:
+ * - explicit `--owner-github-id` binds immediately without network calls,
+ * - restarts reuse the pinned ID and cannot be hijacked by a recycled GitHub login, and
+ * - first-run transient GitHub errors keep reviews pending until a retry succeeds.
+ */
+export function createSoloOwnerResolver(options: {
+  owner: Principal;
+  ownerGithubId?: number;
+  stateDir: string;
+  get?: (
+    path: string,
+    etag?: string | null,
+    allow?: readonly number[],
+  ) => Promise<Response> | undefined;
+  warn?: (message: string) => void;
+}) {
+  const loginKey = options.owner.id.toLowerCase();
+  const identities: Record<string, Principal> = { [loginKey]: options.owner };
+  let resolved = false;
+  let inFlight: Promise<boolean> | undefined;
+  let warnedTransient = false;
+
+  const warnOnce = (detail: string) => {
+    if (warnedTransient) return;
+    warnedTransient = true;
+    options.warn?.(
+      `Could not resolve solo owner GitHub user ID for ${options.owner.id}; keeping GitHub reviews pending until lookup succeeds (${detail}). Pass --owner-github-id <id> to bind it explicitly.`,
+    );
+  };
+
+  if (options.ownerGithubId !== undefined) {
+    identities[`github:${options.ownerGithubId}`] = options.owner;
+    writeSoloOwnerPin(options.stateDir, loginKey, options.ownerGithubId);
+    resolved = true;
+  } else {
+    const pinned = readSoloOwnerPins(join(options.stateDir, SOLO_OWNER_PIN_FILE)).bindings[
+      loginKey
+    ];
+    if (pinned !== undefined) {
+      identities[`github:${pinned}`] = options.owner;
+      resolved = true;
+    }
+  }
+
+  async function ensure(): Promise<boolean> {
+    if (resolved) return true;
+    if (!options.get) {
+      resolved = true;
+      return true;
+    }
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      try {
+        const res = await options.get?.(
+          `users/${encodeURIComponent(options.owner.id)}`,
+          null,
+          [404],
+        );
+        if (!res) return false;
+        if (res.status === 404) {
+          resolved = true;
+          return true;
+        }
+        if (!res.ok) {
+          warnOnce(`GitHub HTTP ${res.status}`);
+          return false;
+        }
+        const profile = (await res.json()) as { id?: unknown; login?: unknown };
+        if (
+          typeof profile.id === "number" &&
+          Number.isSafeInteger(profile.id) &&
+          profile.id > 0 &&
+          typeof profile.login === "string" &&
+          profile.login.toLowerCase() === loginKey
+        ) {
+          identities[`github:${profile.id}`] = options.owner;
+          writeSoloOwnerPin(options.stateDir, loginKey, profile.id);
+        }
+        resolved = true;
+        return true;
+      } catch (error) {
+        warnOnce(error instanceof Error ? error.message : String(error));
+        return false;
+      } finally {
+        inFlight = undefined;
+      }
+    })();
+    return inFlight;
+  }
+
+  return { identities, ensure };
+}
+
 /** Only decisions accepted by the workflow may fill seats. A new review must go through act. */
 export function mergeReviewCheck(
-  options: Pick<ReviewBridgeOptions, "identities" | "directory"> & {
+  options: Pick<ReviewBridgeOptions, "identities" | "ensureIdentities" | "directory"> & {
     view: ReviewBridgeOptions["runs"]["view"];
     github: Pick<GitHubClient, "pages">;
   },
@@ -148,6 +278,15 @@ export function mergeReviewCheck(
       };
 
     const directory = await options.directory?.();
+    if (!directory && options.ensureIdentities && !(await options.ensureIdentities()))
+      return {
+        ok: false,
+        retryable: true,
+        error: {
+          code: "review_read_failed",
+          message: "Could not resolve the solo owner's GitHub user ID before verifying reviews.",
+        },
+      };
     // Read every page without the poller's cache, including on retries after a CI wait.
     const reviews = await options.github.pages(
       `repos/${change.git.repo}/pulls/${number}/reviews?per_page=100`,
@@ -314,6 +453,7 @@ export function createReviewBridge(options: ReviewBridgeOptions) {
     const change = bound ? gitChangeOf(view, bound.hash) : undefined;
     const pull = pullRequestOf(view);
     if (!change || !pull) return 0;
+    if (options.ensureIdentities && !(await options.ensureIdentities())) return 0;
     const slug = change.git.repo;
     const reviews = await reviewsOf(slug, pull.number);
     // Invalidate before delivering any new vote. Older records lack the GitHub ID, so

@@ -111,7 +111,7 @@ import { spendOf, startModelProxy } from "./up-model-proxy.ts";
 import { peopleDirectoryDomain } from "./up-people.ts";
 import { wirePolicy } from "./up-policy.ts";
 import { wirePreviews } from "./up-previews.ts";
-import { createForgeObserver, mergeReviewCheck } from "./up-reviews.ts";
+import { createForgeObserver, createSoloOwnerResolver, mergeReviewCheck } from "./up-reviews.ts";
 import {
   checkAuthority,
   directoryNow,
@@ -280,10 +280,16 @@ export async function prepareAgents(input: AgentsInput): Promise<AgentsStarted> 
       "no model API key in the environment (ANTHROPIC_API_KEY or OPENAI_API_KEY): agent stages will fail at their first model call",
     );
 
-  const soloIdentities: Record<string, typeof owner> = {
-    [owner.id.toLowerCase()]: owner,
-    ...(args.ownerGithubId !== undefined ? { [`github:${args.ownerGithubId}`]: owner } : {}),
-  };
+  let readBack: ReturnType<typeof reader> | undefined;
+  const soloOwner = createSoloOwnerResolver({
+    owner,
+    ...(args.ownerGithubId !== undefined ? { ownerGithubId: args.ownerGithubId } : {}),
+    stateDir: input.stateDir,
+    ...(!plan && connection
+      ? { get: (path, etag, allow) => readBack?.get(path, etag, allow) }
+      : {}),
+    warn,
+  });
   const wiredEffectors = local
     ? wireLocalEffectors(local)
     : wireAgentEffectors({
@@ -293,7 +299,8 @@ export async function prepareAgents(input: AgentsInput): Promise<AgentsStarted> 
         verifyMergeApproval: mergeReviewCheck({
           github,
           view: (runId) => engine.view(runId),
-          identities: soloIdentities,
+          identities: soloOwner.identities,
+          ...(!plan && connection ? { ensureIdentities: soloOwner.ensure } : {}),
           ...(plan && { directory }),
         }),
         repoOwner,
@@ -629,8 +636,9 @@ export async function prepareAgents(input: AgentsInput): Promise<AgentsStarted> 
   // One reader for everything read back from GitHub (reviews, the merge queue, checks after the
   // merge, reverts), so they share its rate-limit backoff.
   const intakeStop = new AbortController();
-  const readBack =
+  readBack =
     connection && reader(connection, { until: 0, failures: 0 }, now, intakeStop.signal, warn);
+  if (readBack && !plan) await soloOwner.ensure();
   const observer =
     readBack &&
     createForgeObserver({
@@ -742,7 +750,8 @@ export async function prepareAgents(input: AgentsInput): Promise<AgentsStarted> 
     scheduler,
     intakeStop,
     readBack,
-    soloIdentities,
+    soloIdentities: soloOwner.identities,
+    ...(!plan && readBack ? { ensureSoloIdentities: soloOwner.ensure } : {}),
     gate,
     blobs,
     modelProxy,

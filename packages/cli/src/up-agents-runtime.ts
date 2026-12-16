@@ -88,6 +88,7 @@ export async function startAgentsRuntime(
     intakeStop: AbortController;
     readBack: ReturnType<typeof reader> | undefined;
     soloIdentities?: Record<string, AgentsInput["owner"]>;
+    ensureSoloIdentities?: () => Promise<boolean>;
     gate: InputGate;
     blobs: BlobStore;
     modelProxy: ModelProxy;
@@ -132,6 +133,7 @@ export async function startAgentsRuntime(
     intakeStop,
     readBack,
     soloIdentities: providedSoloIdentities,
+    ensureSoloIdentities,
     gate,
     blobs,
     modelProxy,
@@ -214,6 +216,7 @@ export async function startAgentsRuntime(
       runs: engine,
       coordinator,
       identities: soloIdentities,
+      ...(!plan && ensureSoloIdentities ? { ensureIdentities: ensureSoloIdentities } : {}),
       ...(plan ? { directory } : {}),
       now,
       onWarning: warn,

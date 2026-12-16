@@ -9,7 +9,7 @@ import type { AgentStageRequest, CompiledWorkflow, RunView } from "@agentrail/wo
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startUp, type UpRuntime } from "../src/up.ts";
 import { agentLoader, workerId } from "../src/up-agents.ts";
-import { parseUpArgs } from "../src/up-args.ts";
+import { parseUpArgs, UP_USAGE, UP_USAGE_LINE } from "../src/up-args.ts";
 import { laneExecutor } from "../src/up-executor.ts";
 import { startModelProxy } from "../src/up-model-proxy.ts";
 import { createForgeObserver, createReviewBridge, pullRequestOf } from "../src/up-reviews.ts";
@@ -43,6 +43,8 @@ describe("factory up --agents: arguments", () => {
     });
     expect(parseUpArgs(["--owner-github-id", "0"])).toMatchObject({ ok: false });
     expect(parseUpArgs(["--owner-github-id", "alice"])).toMatchObject({ ok: false });
+    expect(UP_USAGE_LINE).toContain("--owner-github-id");
+    expect(UP_USAGE).toContain("--owner-github-id");
   });
 
   it("parses --agents, --owner and the development sandbox flag", () => {

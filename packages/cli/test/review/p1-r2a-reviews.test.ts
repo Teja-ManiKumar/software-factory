@@ -1,9 +1,17 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createEffectors } from "@agentrail/effectors";
 import { createGitHubClient } from "@agentrail/github";
 import { gitChangeOf, latestPull, type ReviewDelivery } from "@agentrail/workflow";
 import { expect, it } from "vitest";
 import { reviewer, second, setup } from "../../../workflow/test/fixture.ts";
-import { createReviewBridge, currentPositions, mergeReviewCheck } from "../../src/up-reviews.ts";
+import {
+  createReviewBridge,
+  createSoloOwnerResolver,
+  currentPositions,
+  mergeReviewCheck,
+} from "../../src/up-reviews.ts";
 
 async function waitingReview() {
   const t = await setup();
@@ -513,4 +521,64 @@ it("enforces login exclusions on solo guidance and post-approval contributor ind
   );
   expect(checked?.ok).toBe(false);
   expect(checked?.error.code).toBe("review_quorum_lost");
+});
+
+it("pins solo owner numeric id across restarts and retries transient lookup failures without dropping reviews", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "sf-solo-owner-pin-"));
+  try {
+    const { t, review } = await waitingReview();
+    let lookups = 0;
+    const warnings: string[] = [];
+    const resolver = createSoloOwnerResolver({
+      owner: reviewer,
+      stateDir,
+      get: async () => {
+        lookups++;
+        if (lookups === 1) throw Error("GitHub HTTP 503");
+        return new Response(JSON.stringify({ id: 12345, login: reviewer.id }), { status: 200 });
+      },
+      warn: (m) => warnings.push(m),
+    });
+    const reviews = [
+      {
+        ...review,
+        id: 301,
+        user: { login: reviewer.id, id: 12345, type: "User" },
+        state: "APPROVED",
+      },
+    ];
+    const bridge = createReviewBridge({
+      get: async () => new Response(JSON.stringify(reviews), { status: 200 }),
+      runs: t.engine,
+      coordinator: t.coordinator,
+      identities: resolver.identities,
+      ensureIdentities: resolver.ensure,
+      onWarning: (m) => warnings.push(m),
+    });
+
+    // Transient outage: poll keeps review pending (0 decided, not marked done).
+    expect(await bridge.poll()).toBe(0);
+    expect(warnings.some((w) => w.includes("keeping GitHub reviews pending"))).toBe(true);
+
+    // Recovery: next poll resolves & pins github:12345 and records the pending review.
+    expect(await bridge.poll()).toBe(1);
+    expect(resolver.identities["github:12345"]).toEqual(reviewer);
+
+    // Restart with a recycled login (GitHub would now return 99999): persisted pin is reused.
+    let restartLookups = 0;
+    const restarted = createSoloOwnerResolver({
+      owner: reviewer,
+      stateDir,
+      get: async () => {
+        restartLookups++;
+        return new Response(JSON.stringify({ id: 99999, login: reviewer.id }), { status: 200 });
+      },
+    });
+    expect(await restarted.ensure()).toBe(true);
+    expect(restartLookups).toBe(0);
+    expect(restarted.identities["github:12345"]).toEqual(reviewer);
+    expect(restarted.identities["github:99999"]).toBeUndefined();
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 });

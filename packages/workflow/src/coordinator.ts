@@ -457,7 +457,7 @@ export function createCoordinator(options: CoordinatorOptions): WorkflowCoordina
               : result.error,
           );
         if (result.ids.length === 0) {
-          const again = await engine.preview(runId, body, envelope);
+          const again = await engine.preview(runId, body, envelope, correlationId);
           return "refusal" in again
             ? fail(again.refusal.code, again.refusal.message)
             : fail("not_applicable", "The action was refused when it was first submitted.");

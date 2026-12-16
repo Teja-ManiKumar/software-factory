@@ -406,7 +406,7 @@ export function parseUpArgs(argv: readonly string[]): UpParsed {
 }
 
 export const UP_USAGE_LINE =
-  "factory up [--port <n>] [--state-dir <dir>] [--web-dir <dir>] [--ready-json] [--parent-pid <pid>] [--demo | [--verify] [--agents [--local] [--max-agents <n>] [--owner <login>] [--prices <file>] [--hooks-port <n>] [--preview-ports <from-to>] [--dev-unsafe-local-sandbox] [--serve-workers [--node <id>] [--sync-socket <path>] [--tailnet-socket <path> [--sync-port <n>] [--data-plane-port <n>] [--web-port <n>]] [--https-port <n> --tls-cert <file> --tls-key <file> [--https-host <addr>] [--https-origin <url>]]]] [--repo owner/name]... [--app slug | --github-token]]";
+  "factory up [--port <n>] [--state-dir <dir>] [--web-dir <dir>] [--ready-json] [--parent-pid <pid>] [--demo | [--verify] [--agents [--local] [--max-agents <n>] [--owner <login>] [--owner-github-id <id>] [--prices <file>] [--hooks-port <n>] [--preview-ports <from-to>] [--dev-unsafe-local-sandbox] [--serve-workers [--node <id>] [--sync-socket <path>] [--tailnet-socket <path> [--sync-port <n>] [--data-plane-port <n>] [--web-port <n>]] [--https-port <n> --tls-cert <file> --tls-key <file> [--https-host <addr>] [--https-origin <url>]]]] [--repo owner/name]... [--app slug | --github-token]]";
 
 export function localModeError(args: UpArgs): string | undefined {
   if (!args.local) return undefined;
@@ -438,6 +438,9 @@ up options:
                      tokens (enables max_cost_usd caps in the model proxy and list-price
                      estimates). Without a price for a model, runs keep the token cap.
   --owner <login>    Your GitHub login, so your labels, reviews and web-app actions are one person.
+  --owner-github-id <id>
+                     Your numeric GitHub user id for solo-mode PR review attribution (optional;
+                     otherwise resolved once and pinned in the state directory).
   --hooks-port <n>   Listen for intake webhooks (Sentry, PagerDuty, Linear) on 127.0.0.1:<n>, at
                      /hooks/v1/<source id>. Each source's signing secret is in the credential
                      store as intake.<source id>.signing_secret (see factory.yaml's
