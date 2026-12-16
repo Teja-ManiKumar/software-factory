@@ -385,7 +385,7 @@ it("prevents recycled-login impersonation in solo mode when reviews carry numeri
     coordinator: t.coordinator,
     identities: {
       [reviewer.id]: reviewer,
-      "12345": reviewer,
+      "github:12345": reviewer,
     },
     onWarning: (msg) => warnings.push(msg),
     get: async (path) => Response.json(path.includes("/comments?") ? [] : reviews),

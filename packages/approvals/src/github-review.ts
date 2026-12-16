@@ -28,7 +28,7 @@ export type GitHubReviewContext = {
   change: Pick<GitChange, "headSha">;
   /** Resolves the current binding by GitHub account id when both sides carry it. */
   directory?: DirectoryView;
-  /** Solo-mode mapping keyed by numeric GitHub id (`<id>` or `github:<id>`) when present, or lowercased login when absent. */
+  /** Solo-mode mapping keyed by `github:<id>` when a numeric GitHub id is present, or lowercased login when absent. */
   identities?: Record<string, Principal>;
   /** The decision time when the review has no `submitted_at`. */
   receivedAt: number;
@@ -130,8 +130,7 @@ export function decisionFromGitHubReview(
   // refuse login-only matches so a recycled username cannot inherit approver eligibility.
   const soloActor: Principal =
     numericId !== undefined
-      ? (own(String(numericId)) ??
-        own(`github:${numericId}`) ?? { kind: "user", id: `github/${numericId}` })
+      ? (own(`github:${numericId}`) ?? { kind: "user", id: `github/${numericId}` })
       : (own(login.toLowerCase()) ?? { kind: "user", id: login });
   const actor = team ? team.resolve(identity) : soloActor;
   const submitted = review.submitted_at ? Date.parse(review.submitted_at) : Number.NaN;

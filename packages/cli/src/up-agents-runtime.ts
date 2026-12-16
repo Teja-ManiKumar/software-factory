@@ -204,13 +204,33 @@ export async function startAgentsRuntime(
   }
 
   // 10. GitHub reviews into approvals: a team's through its directory, the lookup Slack uses too.
+  const soloIdentities: Record<string, typeof owner> = { [owner.id.toLowerCase()]: owner };
+  if (readBack && !plan) {
+    try {
+      const res = await readBack.get(`/users/${encodeURIComponent(owner.id)}`);
+      if (res?.ok) {
+        const profile = (await res.json()) as { id?: unknown; login?: unknown };
+        if (
+          typeof profile.id === "number" &&
+          Number.isSafeInteger(profile.id) &&
+          profile.id > 0 &&
+          typeof profile.login === "string" &&
+          profile.login.toLowerCase() === owner.id.toLowerCase()
+        ) {
+          soloIdentities[`github:${profile.id}`] = owner;
+        }
+      }
+    } catch {
+      // Best-effort lookup; without a verified numeric id binding, id-bearing reviews fail closed.
+    }
+  }
   const reviews =
     readBack &&
     createReviewBridge({
       get: readBack.get,
       runs: engine,
       coordinator,
-      identities: { [owner.id.toLowerCase()]: owner },
+      identities: soloIdentities,
       ...(plan ? { directory } : {}),
       now,
       onWarning: warn,

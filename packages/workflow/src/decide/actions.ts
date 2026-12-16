@@ -110,7 +110,7 @@ export function act(
               m.directory ? samePrincipal(who, actor) : sameAccount(who, actor),
             ),
           ) ||
-          excludedReviewer(m, approval, actor)
+          excludedReviewer(m, approval, actor, proof)
         )
           refuse("not_eligible", "Only an eligible reviewer can send review guidance.");
         if (!action.message.trim()) refuse("reason_required", "Guidance needs a message.");

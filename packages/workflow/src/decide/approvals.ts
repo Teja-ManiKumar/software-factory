@@ -551,19 +551,26 @@ function lineComments(given: readonly LineComment[] | undefined): LineComment[] 
   return out;
 }
 
-export function excludedReviewer(m: DecisionContext, a: ApprovalRecord, actor: Principal): boolean {
+export function excludedReviewer(
+  m: DecisionContext,
+  a: ApprovalRecord,
+  actor: Principal,
+  proof?: DirectoryAuthentication,
+): boolean {
   const p = parties(m);
   const declared = m.config.approvals[a.policy]?.exclude ?? DEFAULT_EXCLUDE;
-  return (
-    p.contributors.some((x) => sameParty(m, x, actor)) ||
-    a.excluded.some((x) => sameParty(m, x, actor)) ||
-    sameParty(m, actor, p.agent) ||
-    (declared.includes("requester") && sameParty(m, actor, p.requester)) ||
-    (declared.includes("run_initiator") && sameParty(m, actor, p.initiator)) ||
+  const check = (candidate: Principal) =>
+    p.contributors.some((x) => sameParty(m, x, candidate)) ||
+    a.excluded.some((x) => sameParty(m, x, candidate)) ||
+    sameParty(m, candidate, p.agent) ||
+    (declared.includes("requester") && sameParty(m, candidate, p.requester)) ||
+    (declared.includes("run_initiator") && sameParty(m, candidate, p.initiator)) ||
     ((declared.includes("last_pusher") ||
       a.bindsTo.some((b) => m.s.artifacts[b.name]?.type === "git/change")) &&
-      sameParty(m, actor, p.lastPusher))
-  );
+      sameParty(m, candidate, p.lastPusher));
+  if (check(actor)) return true;
+  if (proof?.kind === "github") return check({ kind: "user", id: proof.login });
+  return false;
 }
 
 export function decideApproval(
@@ -619,7 +626,7 @@ export function decideApproval(
     (m.directory ? samePrincipal(actor, p.requester) : sameAccount(actor, p.requester));
   // The workflow's own exclusions are a floor, whatever the policy implementation returned. The
   // agent (the factory's own forge account, under any kind) is always excluded.
-  if (!withdrawing && excludedReviewer(m, approval, actor))
+  if (!withdrawing && excludedReviewer(m, approval, actor, proof))
     refuse("separation_of_duties", "Separation of duties: you can't decide this approval.");
   // While a quorum is still open, a reviewer can replace their GitHub vote on the same
   // head. Keep both events in the audit log and evaluate their new request against the

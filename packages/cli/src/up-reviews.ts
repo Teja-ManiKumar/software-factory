@@ -62,7 +62,7 @@ export type ReviewBridgeOptions = {
   get: ReturnType<typeof intakeReader>["get"];
   runs: { active(): Promise<string[]>; view(runId: string): Promise<RunView | null> };
   coordinator: Pick<WorkflowCoordinator, "act" | "finishReviews" | "dismissReview">;
-  /** Solo-mode mapping: numeric GitHub id (`<id>` or `github:<id>`) -> principal, or lowercased login when no id is present. */
+  /** Solo-mode mapping: `github:<id>` -> principal when a numeric id is present, or lowercased login when absent. */
   identities?: Record<string, Principal>;
   directory?: () => DirectoryView | Promise<DirectoryView>;
   now?: () => number;
