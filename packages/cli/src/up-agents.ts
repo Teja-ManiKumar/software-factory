@@ -283,6 +283,7 @@ export async function prepareAgents(input: AgentsInput): Promise<AgentsStarted> 
   let readBack: ReturnType<typeof reader> | undefined;
   const soloOwner = createSoloOwnerResolver({
     owner,
+    host,
     ...(args.ownerGithubId !== undefined ? { ownerGithubId: args.ownerGithubId } : {}),
     stateDir: input.stateDir,
     ...(!plan && connection
@@ -298,6 +299,7 @@ export async function prepareAgents(input: AgentsInput): Promise<AgentsStarted> 
         github,
         verifyMergeApproval: mergeReviewCheck({
           github,
+          host,
           view: (runId) => engine.view(runId),
           identities: soloOwner.identities,
           ...(!plan && connection ? { ensureIdentities: soloOwner.ensure } : {}),

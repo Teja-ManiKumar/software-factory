@@ -28,7 +28,9 @@ export type GitHubReviewContext = {
   change: Pick<GitChange, "headSha">;
   /** Resolves the current binding by GitHub account id when both sides carry it. */
   directory?: DirectoryView;
-  /** Solo-mode mapping keyed by `github:<id>` when a numeric GitHub id is present, or lowercased login when absent. */
+  /** Active GitHub host (e.g. `github.com`). When set, numeric solo identities are looked up as `github:<host>:<id>`. */
+  host?: string;
+  /** Solo-mode mapping keyed by `github:<host>:<id>` (or `github:<id>` when `host` is omitted) for numeric ids, or lowercased login when absent. */
   identities?: Record<string, Principal>;
   /** The decision time when the review has no `submitted_at`. */
   receivedAt: number;
@@ -128,9 +130,11 @@ export function decisionFromGitHubReview(
       : undefined;
   // In solo mode, when GitHub provides a numeric user id, resolve only by that stable id and
   // refuse login-only matches so a recycled username cannot inherit approver eligibility.
+  const host = context.host?.trim().toLowerCase();
+  const numericKey = host ? `github:${host}:${numericId}` : `github:${numericId}`;
   const soloActor: Principal =
     numericId !== undefined
-      ? (own(`github:${numericId}`) ?? { kind: "user", id: `github/${numericId}` })
+      ? (own(numericKey) ?? { kind: "user", id: `github/${numericId}` })
       : (own(login.toLowerCase()) ?? { kind: "user", id: login });
   const actor = team ? team.resolve(identity) : soloActor;
   const submitted = review.submitted_at ? Date.parse(review.submitted_at) : Number.NaN;

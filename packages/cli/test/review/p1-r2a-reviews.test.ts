@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createEffectors } from "@agentrail/effectors";
@@ -523,7 +523,7 @@ it("enforces login exclusions on solo guidance and post-approval contributor ind
   expect(checked?.error.code).toBe("review_quorum_lost");
 });
 
-it("pins solo owner numeric id across restarts and retries transient lookup failures without dropping reviews", async () => {
+it("pins solo owner numeric id per host across restarts and retries transient lookup failures without dropping reviews", async () => {
   const stateDir = mkdtempSync(join(tmpdir(), "sf-solo-owner-pin-"));
   try {
     const { t, review } = await waitingReview();
@@ -531,6 +531,7 @@ it("pins solo owner numeric id across restarts and retries transient lookup fail
     const warnings: string[] = [];
     const resolver = createSoloOwnerResolver({
       owner: reviewer,
+      host: "github.com",
       stateDir,
       get: async () => {
         lookups++;
@@ -549,6 +550,7 @@ it("pins solo owner numeric id across restarts and retries transient lookup fail
     ];
     const bridge = createReviewBridge({
       get: async () => new Response(JSON.stringify(reviews), { status: 200 }),
+      host: "github.com",
       runs: t.engine,
       coordinator: t.coordinator,
       identities: resolver.identities,
@@ -560,14 +562,15 @@ it("pins solo owner numeric id across restarts and retries transient lookup fail
     expect(await bridge.poll()).toBe(0);
     expect(warnings.some((w) => w.includes("keeping GitHub reviews pending"))).toBe(true);
 
-    // Recovery: next poll resolves & pins github:12345 and records the pending review.
+    // Recovery: next poll resolves & pins github:github.com:12345 and records the pending review.
     expect(await bridge.poll()).toBe(1);
-    expect(resolver.identities["github:12345"]).toEqual(reviewer);
+    expect(resolver.identities["github:github.com:12345"]).toEqual(reviewer);
 
-    // Restart with a recycled login (GitHub would now return 99999): persisted pin is reused.
+    // Restart on the same host with a recycled login (GitHub would now return 99999): persisted pin is reused.
     let restartLookups = 0;
     const restarted = createSoloOwnerResolver({
       owner: reviewer,
+      host: "github.com",
       stateDir,
       get: async () => {
         restartLookups++;
@@ -576,9 +579,139 @@ it("pins solo owner numeric id across restarts and retries transient lookup fail
     });
     expect(await restarted.ensure()).toBe(true);
     expect(restartLookups).toBe(0);
-    expect(restarted.identities["github:12345"]).toEqual(reviewer);
-    expect(restarted.identities["github:99999"]).toBeUndefined();
+    expect(restarted.identities["github:github.com:12345"]).toEqual(reviewer);
+    expect(restarted.identities["github:github.com:99999"]).toBeUndefined();
+
+    // Switching to another GitHub host with the same stateDir does NOT reuse github.com's pin.
+    let otherHostLookups = 0;
+    const otherHost = createSoloOwnerResolver({
+      owner: reviewer,
+      host: "ghe.example.test",
+      stateDir,
+      get: async () => {
+        otherHostLookups++;
+        return new Response(JSON.stringify({ id: 54321, login: reviewer.id }), { status: 200 });
+      },
+    });
+    expect(await otherHost.ensure()).toBe(true);
+    expect(otherHostLookups).toBe(1);
+    expect(otherHost.identities["github:ghe.example.test:12345"]).toBeUndefined();
+    expect(otherHost.identities["github:ghe.example.test:54321"]).toEqual(reviewer);
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+it("keeps reviews pending until pin persistence succeeds and ignores prototype keys and legacy hostless pins", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sf-solo-owner-persist-"));
+  const blockedStateDir = join(root, "blocked-state");
+  try {
+    // 1. Force pin write failure by blocking stateDir with a regular file.
+    writeFileSync(blockedStateDir, "blocker", "utf8");
+    const { t, review } = await waitingReview();
+    const warnings: string[] = [];
+    const resolver = createSoloOwnerResolver({
+      owner: reviewer,
+      host: "github.com",
+      stateDir: blockedStateDir,
+      get: async () =>
+        new Response(JSON.stringify({ id: 111, login: reviewer.id }), { status: 200 }),
+      warn: (m) => warnings.push(m),
+    });
+    const bridge = createReviewBridge({
+      get: async () =>
+        new Response(
+          JSON.stringify([
+            {
+              ...review,
+              id: 401,
+              user: { login: reviewer.id, id: 111, type: "User" },
+              state: "APPROVED",
+            },
+          ]),
+          { status: 200 },
+        ),
+      host: "github.com",
+      runs: t.engine,
+      coordinator: t.coordinator,
+      identities: resolver.identities,
+      ensureIdentities: resolver.ensure,
+      onWarning: (m) => warnings.push(m),
+    });
+
+    // Persistence fails: identity stays unresolved and reviews stay pending.
+    expect(await bridge.poll()).toBe(0);
+    expect(resolver.identities["github:github.com:111"]).toBeUndefined();
+
+    // Restore storage access: next poll persists ID 111 and releases the pending review.
+    rmSync(blockedStateDir, { force: true });
+    expect(await bridge.poll()).toBe(1);
+    expect(resolver.identities["github:github.com:111"]).toEqual(reviewer);
+
+    // Restart cannot replace persisted ID 111 with ID 222.
+    const restarted = createSoloOwnerResolver({
+      owner: reviewer,
+      host: "github.com",
+      stateDir: blockedStateDir,
+      get: async () =>
+        new Response(JSON.stringify({ id: 222, login: reviewer.id }), { status: 200 }),
+    });
+    expect(await restarted.ensure()).toBe(true);
+    expect(restarted.identities["github:github.com:111"]).toEqual(reviewer);
+    expect(restarted.identities["github:github.com:222"]).toBeUndefined();
+
+    // 2. Explicit --owner-github-id also stays unresolved until persistence succeeds.
+    const blockedExplicitDir = join(root, "blocked-explicit");
+    writeFileSync(blockedExplicitDir, "blocker", "utf8");
+    const explicit = createSoloOwnerResolver({
+      owner: reviewer,
+      host: "github.com",
+      ownerGithubId: 777,
+      stateDir: blockedExplicitDir,
+    });
+    expect(explicit.identities["github:github.com:777"]).toBeUndefined();
+    expect(await explicit.ensure()).toBe(false);
+    rmSync(blockedExplicitDir, { force: true });
+    expect(await explicit.ensure()).toBe(true);
+    expect(explicit.identities["github:github.com:777"]).toEqual(reviewer);
+
+    // 3. Prototype property login (`constructor`) and legacy hostless pins must re-resolve.
+    const protoDir = join(root, "proto-state");
+    const ctorOwner = { kind: "user" as const, id: "constructor" };
+    let ctorLookups = 0;
+    const ctorResolver = createSoloOwnerResolver({
+      owner: ctorOwner,
+      host: "github.com",
+      stateDir: protoDir,
+      get: async () => {
+        ctorLookups++;
+        return new Response(JSON.stringify({ id: 888, login: "constructor" }), { status: 200 });
+      },
+    });
+    expect(await ctorResolver.ensure()).toBe(true);
+    expect(ctorLookups).toBe(1);
+    expect(ctorResolver.identities["github:github.com:888"]).toEqual(ctorOwner);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("supersedes earlier approvals in currentPositions across mixed numeric-id and login-only reviews", () => {
+  const idThenLogin = currentPositions([
+    { id: 1, user: { login: "alice", id: 100 }, state: "APPROVED", commit_id: "abc" },
+    { id: 2, user: { login: "alice" }, state: "CHANGES_REQUESTED", commit_id: "abc" },
+  ]);
+  expect(idThenLogin.map((r) => [r.id, r.state])).toEqual([[2, "CHANGES_REQUESTED"]]);
+
+  const loginThenId = currentPositions([
+    { id: 3, user: { login: "alice" }, state: "APPROVED", commit_id: "abc" },
+    { id: 4, user: { login: "alice", id: 100 }, state: "CHANGES_REQUESTED", commit_id: "abc" },
+  ]);
+  expect(loginThenId.map((r) => [r.id, r.state])).toEqual([[4, "CHANGES_REQUESTED"]]);
+
+  const distinctIds = currentPositions([
+    { id: 5, user: { login: "alice", id: 100 }, state: "APPROVED", commit_id: "abc" },
+    { id: 6, user: { login: "alice", id: 200 }, state: "APPROVED", commit_id: "abc" },
+  ]);
+  expect(distinctIds.map((r) => r.id)).toEqual([5, 6]);
 });

@@ -213,6 +213,7 @@ export async function startAgentsRuntime(
     readBack &&
     createReviewBridge({
       get: readBack.get,
+      host,
       runs: engine,
       coordinator,
       identities: soloIdentities,

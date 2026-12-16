@@ -182,4 +182,31 @@ describe("decisionFromGitHubReview", () => {
       decisionFromGitHubReview(review({ user: { login: "bob", id: 0 } }), context),
     ).toMatchObject({ kind: "ignored", reason: "no_user" });
   });
+
+  it("scopes solo numeric GitHub identities by host when host is provided", () => {
+    const owner = { kind: "user" as const, id: "alice" };
+    const identities = { alice: owner, "github:github.com:42": owner, "github:42": owner };
+    const review = {
+      id: 901,
+      user: { login: "alice", id: 42, type: "User" },
+      state: "APPROVED",
+      commit_id: head,
+    };
+    const sameHost = decisionFromGitHubReview(review, {
+      ...context,
+      host: "github.com",
+      identities,
+    });
+    expect(sameHost.kind).toBe("decision");
+    if (sameHost.kind === "decision") expect(sameHost.decision.actor).toEqual(owner);
+
+    const otherHost = decisionFromGitHubReview(review, {
+      ...context,
+      host: "ghe.example.test",
+      identities,
+    });
+    expect(otherHost.kind).toBe("decision");
+    if (otherHost.kind === "decision")
+      expect(otherHost.decision.actor).toEqual({ kind: "user", id: "github/42" });
+  });
 });
