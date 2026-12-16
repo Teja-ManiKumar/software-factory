@@ -280,7 +280,10 @@ export async function prepareAgents(input: AgentsInput): Promise<AgentsStarted> 
       "no model API key in the environment (ANTHROPIC_API_KEY or OPENAI_API_KEY): agent stages will fail at their first model call",
     );
 
-  const soloIdentities: Record<string, typeof owner> = { [owner.id.toLowerCase()]: owner };
+  const soloIdentities: Record<string, typeof owner> = {
+    [owner.id.toLowerCase()]: owner,
+    ...(args.ownerGithubId !== undefined ? { [`github:${args.ownerGithubId}`]: owner } : {}),
+  };
   const wiredEffectors = local
     ? wireLocalEffectors(local)
     : wireAgentEffectors({
@@ -628,25 +631,6 @@ export async function prepareAgents(input: AgentsInput): Promise<AgentsStarted> 
   const intakeStop = new AbortController();
   const readBack =
     connection && reader(connection, { until: 0, failures: 0 }, now, intakeStop.signal, warn);
-  if (readBack && !plan) {
-    try {
-      const res = await readBack.get(`users/${encodeURIComponent(owner.id)}`, null, [404]);
-      if (res.ok) {
-        const profile = (await res.json()) as { id?: unknown; login?: unknown };
-        if (
-          typeof profile.id === "number" &&
-          Number.isSafeInteger(profile.id) &&
-          profile.id > 0 &&
-          typeof profile.login === "string" &&
-          profile.login.toLowerCase() === owner.id.toLowerCase()
-        ) {
-          soloIdentities[`github:${profile.id}`] = owner;
-        }
-      }
-    } catch {
-      // Best-effort lookup; without a verified numeric id binding, id-bearing reviews fail closed.
-    }
-  }
   const observer =
     readBack &&
     createForgeObserver({

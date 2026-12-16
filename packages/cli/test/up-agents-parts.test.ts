@@ -36,6 +36,15 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 describe("factory up --agents: arguments", () => {
+  it("parses --owner-github-id as a positive, safe integer", () => {
+    expect(parseUpArgs(["--owner", "alice", "--owner-github-id", "12345"])).toMatchObject({
+      ok: true,
+      args: { ownerGithubId: 12345 },
+    });
+    expect(parseUpArgs(["--owner-github-id", "0"])).toMatchObject({ ok: false });
+    expect(parseUpArgs(["--owner-github-id", "alice"])).toMatchObject({ ok: false });
+  });
+
   it("parses --agents, --owner and the development sandbox flag", () => {
     expect(
       parseUpArgs([

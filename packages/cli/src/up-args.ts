@@ -17,6 +17,8 @@ export interface UpArgs {
   prices?: string;
   /** The owner's GitHub login: their web-app actions, labels and reviews are one person. */
   owner?: string;
+  /** The owner's verified numeric GitHub user id for solo-mode review attribution. */
+  ownerGithubId?: number;
   repos?: string[];
   app?: string;
   githubToken?: boolean;
@@ -152,6 +154,13 @@ export function parseUpArgs(argv: readonly string[]): UpParsed {
         if (!v || !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(v))
           return { ok: false, message: "--owner needs a GitHub login" };
         args.owner = v;
+        break;
+      }
+      case "--owner-github-id": {
+        const v = value();
+        if (!v || !/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(Number(v)))
+          return { ok: false, message: "--owner-github-id needs a positive whole number" };
+        args.ownerGithubId = Number(v);
         break;
       }
       case "--repo": {
