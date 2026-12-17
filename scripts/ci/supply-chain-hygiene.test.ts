@@ -100,12 +100,22 @@ describe("supply-chain hygiene (#134)", () => {
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter((line) => line.length > 0 && !line.startsWith("#"));
-      const userLines = lines.filter((line) => /^USER\s+/i.test(line));
-      expect(userLines.length, `missing USER directive in ${rel}`).toBeGreaterThan(0);
+      let lastFrom = -1;
+      for (let i = 0; i < lines.length; i++) {
+        if (/^FROM\s+/i.test(lines[i] ?? "")) lastFrom = i;
+      }
+      expect(lastFrom, `missing FROM directive in ${rel}`).toBeGreaterThanOrEqual(0);
+      const finalStageLines = lines.slice(lastFrom + 1);
+      const userLines = finalStageLines.filter((line) => /^USER\s+/i.test(line));
+      expect(userLines.length, `missing USER directive in final stage of ${rel}`).toBeGreaterThan(
+        0,
+      );
       const lastUser = userLines.at(-1);
-      expect(lastUser, `missing USER directive in ${rel}`).toBeDefined();
-      const finalUser = (lastUser ?? "").replace(/^USER\s+/i, "").trim();
-      expect(finalUser, `${rel} must not run as root`).not.toMatch(/^(?:root|0)(?::(?:root|0))?$/i);
+      expect(lastUser, `missing USER directive in final stage of ${rel}`).toBeDefined();
+      const userSpec = (lastUser ?? "").replace(/^USER\s+/i, "").trim();
+      const userOnly = (userSpec.split(":", 1)[0] ?? "").trim();
+      expect(userOnly.length, `empty USER directive in final stage of ${rel}`).toBeGreaterThan(0);
+      expect(userOnly, `${rel} must not run as root`).not.toMatch(/^(?:root|0+)$/i);
     }
   });
 });
