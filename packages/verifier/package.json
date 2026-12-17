@@ -10,7 +10,7 @@
     "@agentrail/contracts": "workspace:*",
     "@agentrail/gates": "workspace:*",
     "@agentrail/sandbox": "workspace:*",
-    "ajv": "^8.20.0",
+    "ajv": "8.20.0",
     "saxes": "6.0.0"
   }
 }

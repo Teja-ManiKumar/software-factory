@@ -8,12 +8,12 @@
   "dependencies": {
     "@agentrail/store": "workspace:*",
     "@agentrail/contracts": "workspace:*",
-    "ajv": "^8.17.1",
-    "ajv-formats": "^3.0.1"
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
   },
   "devDependencies": {
-    "fast-check": "^4.3.0",
-    "pg": "^8.16.3",
-    "@types/pg": "^8.15.5"
+    "fast-check": "4.11.0",
+    "pg": "8.23.1",
+    "@types/pg": "8.23.1"
   }
 }

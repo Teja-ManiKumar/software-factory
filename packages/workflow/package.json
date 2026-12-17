@@ -27,6 +27,6 @@
     "@agentrail/directory": "workspace:*",
     "@agentrail/ledger": "workspace:*",
     "@agentrail/server": "workspace:*",
-    "fast-check": "^4.11.0"
+    "fast-check": "4.11.0"
   }
 }

@@ -11,12 +11,12 @@
   },
   "dependencies": {
     "@agentrail/contracts": "workspace:*",
-    "kysely": "~0.28.8",
-    "pg": "^8.16.3"
+    "kysely": "0.29.9",
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@agentrail/core": "workspace:*",
-    "@types/pg": "^8.15.5",
+    "@types/pg": "8.23.1",
     "fast-check": "4.11.0"
   }
 }

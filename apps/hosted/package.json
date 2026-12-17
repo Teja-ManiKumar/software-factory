@@ -31,7 +31,7 @@
     "@agentrail/teams": "workspace:*",
     "@agentrail/workflow": "workspace:*",
     "hono": "4.13.21",
-    "pg": "^8.16.3"
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@agentrail/effectors": "workspace:*",
@@ -40,7 +40,7 @@
     "@agentrail/sandbox-kubernetes": "workspace:*",
     "@agentrail/sdk": "workspace:*",
     "@agentrail/transport-nats": "workspace:*",
-    "@types/pg": "^8.15.5",
+    "@types/pg": "8.23.1",
     "jose": "6.2.18"
   }
 }

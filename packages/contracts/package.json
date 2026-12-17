@@ -13,11 +13,11 @@
     "gen:check": "bun scripts/gen.ts --check"
   },
   "dependencies": {
-    "ajv": "^8.20.0",
-    "ajv-formats": "^3.0.1"
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
   },
   "devDependencies": {
-    "fast-check": "^4.11.0",
-    "yaml": "^2.9.1"
+    "fast-check": "4.11.0",
+    "yaml": "2.9.1"
   }
 }

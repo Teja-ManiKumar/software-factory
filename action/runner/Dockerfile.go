@@ -25,3 +25,4 @@ ENV HOME=/tmp \
     GOCACHE=/tmp/go-build \
     GOFLAGS=-mod=readonly \
     GOPROXY=off
+USER 65534:65534

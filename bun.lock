@@ -5,11 +5,11 @@
     "": {
       "name": "software-factory",
       "devDependencies": {
-        "@biomejs/biome": "^2.6.8",
-        "@types/bun": "^1.4.5",
-        "@types/node": "^24",
-        "typescript": "^7.0.2",
-        "vitest": "^5.1.1",
+        "@biomejs/biome": "2.6.8",
+        "@types/bun": "1.4.5",
+        "@types/node": "24.19.2",
+        "typescript": "7.0.2",
+        "vitest": "5.1.1",
       },
     },
     "apps/hosted": {
@@ -38,7 +38,7 @@
         "@agentrail/teams": "workspace:*",
         "@agentrail/workflow": "workspace:*",
         "hono": "4.13.21",
-        "pg": "^8.16.3",
+        "pg": "8.23.1",
       },
       "devDependencies": {
         "@agentrail/effectors": "workspace:*",
@@ -47,7 +47,7 @@
         "@agentrail/sandbox-kubernetes": "workspace:*",
         "@agentrail/sdk": "workspace:*",
         "@agentrail/transport-nats": "workspace:*",
-        "@types/pg": "^8.15.5",
+        "@types/pg": "8.23.1",
         "jose": "6.2.18",
       },
     },
@@ -61,7 +61,7 @@
         "@agentrail/hosted": "workspace:*",
         "@agentrail/server": "workspace:*",
         "electrobun": "2.0.7",
-        "fast-check": "^4.11.0",
+        "fast-check": "4.11.0",
       },
     },
     "apps/mobile": {
@@ -93,21 +93,21 @@
       "dependencies": {
         "@agentrail/contracts": "workspace:*",
         "@agentrail/ledger": "workspace:*",
-        "@fontsource-variable/jetbrains-mono": "^5.3.1",
-        "@fontsource-variable/outfit": "^5.3.1",
-        "@fontsource/chakra-petch": "^5.3.1",
-        "@tanstack/react-router": "^1.170.46",
-        "posthog-js": "^1.458.9",
-        "react": "19",
-        "react-dom": "19",
+        "@fontsource-variable/jetbrains-mono": "5.3.1",
+        "@fontsource-variable/outfit": "5.3.1",
+        "@fontsource/chakra-petch": "5.3.1",
+        "@tanstack/react-router": "1.170.46",
+        "posthog-js": "1.458.9",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
       },
       "devDependencies": {
         "@agentrail/context": "workspace:*",
-        "@types/react": "19",
-        "@types/react-dom": "19",
-        "@vitejs/plugin-react": "^6.3.0",
-        "fast-check": "^4.11.0",
-        "vite": "^8.3.8",
+        "@types/react": "19.3.3",
+        "@types/react-dom": "19.3.0",
+        "@vitejs/plugin-react": "6.3.0",
+        "fast-check": "4.11.0",
+        "vite": "8.3.8",
         "yaml": "2.9.1",
       },
     },
@@ -253,7 +253,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@agentrail/contracts": "workspace:*",
-        "tar-stream": "^2.1.4",
+        "tar-stream": "2.2.0",
         "yaml": "2.9.1",
       },
       "devDependencies": {
@@ -281,12 +281,12 @@
       "name": "@agentrail/contracts",
       "version": "0.0.0",
       "dependencies": {
-        "ajv": "^8.20.0",
-        "ajv-formats": "^3.0.1",
+        "ajv": "8.20.0",
+        "ajv-formats": "3.0.1",
       },
       "devDependencies": {
-        "fast-check": "^4.11.0",
-        "yaml": "^2.9.1",
+        "fast-check": "4.11.0",
+        "yaml": "2.9.1",
       },
     },
     "packages/core": {
@@ -295,13 +295,13 @@
       "dependencies": {
         "@agentrail/contracts": "workspace:*",
         "@agentrail/store": "workspace:*",
-        "ajv": "^8.17.1",
-        "ajv-formats": "^3.0.1",
+        "ajv": "8.20.0",
+        "ajv-formats": "3.0.1",
       },
       "devDependencies": {
-        "@types/pg": "^8.15.5",
-        "fast-check": "^4.3.0",
-        "pg": "^8.16.3",
+        "@types/pg": "8.23.1",
+        "fast-check": "4.11.0",
+        "pg": "8.23.1",
       },
     },
     "packages/directory": {
@@ -315,7 +315,7 @@
         "@agentrail/store": "workspace:*",
         "@agentrail/workflow": "workspace:*",
         "@xmldom/xmldom": "0.9.12",
-        "ajv": "^8.20.0",
+        "ajv": "8.20.0",
         "xml-crypto": "6.4.0",
       },
       "devDependencies": {
@@ -410,7 +410,7 @@
       },
       "devDependencies": {
         "@agentrail/agent-stage": "workspace:*",
-        "fast-check": "^4.3.0",
+        "fast-check": "4.11.0",
       },
     },
     "packages/hosted-runner": {
@@ -662,12 +662,12 @@
         "@agentrail/workflow": "workspace:*",
         "@hono/node-server": "2.1.11",
         "hono": "4.13.21",
-        "yaml": "^2.9.1",
+        "yaml": "2.9.1",
       },
       "devDependencies": {
         "@agentrail/intake": "workspace:*",
         "@agentrail/verify": "workspace:*",
-        "fast-check": "^4.11.0",
+        "fast-check": "4.11.0",
       },
     },
     "packages/slack": {
@@ -688,12 +688,12 @@
       "version": "0.0.0",
       "dependencies": {
         "@agentrail/contracts": "workspace:*",
-        "kysely": "~0.28.8",
-        "pg": "^8.16.3",
+        "kysely": "0.29.9",
+        "pg": "8.23.1",
       },
       "devDependencies": {
         "@agentrail/core": "workspace:*",
-        "@types/pg": "^8.15.5",
+        "@types/pg": "8.23.1",
         "fast-check": "4.11.0",
       },
     },
@@ -711,9 +711,9 @@
       "devDependencies": {
         "@agentrail/blobs": "workspace:*",
         "@agentrail/broker": "workspace:*",
-        "@types/pg": "^8.15.5",
+        "@types/pg": "8.23.1",
         "fast-check": "4.11.0",
-        "pg": "^8.16.3",
+        "pg": "8.23.1",
       },
     },
     "packages/teams": {
@@ -764,7 +764,7 @@
         "@agentrail/contracts": "workspace:*",
         "@agentrail/gates": "workspace:*",
         "@agentrail/sandbox": "workspace:*",
-        "ajv": "^8.20.0",
+        "ajv": "8.20.0",
         "saxes": "6.0.0",
       },
     },
@@ -811,7 +811,7 @@
         "@agentrail/directory": "workspace:*",
         "@agentrail/ledger": "workspace:*",
         "@agentrail/server": "workspace:*",
-        "fast-check": "^4.11.0",
+        "fast-check": "4.11.0",
       },
     },
     "spikes/enterprise": {
@@ -871,15 +871,15 @@
       "version": "0.0.0",
       "dependencies": {
         "@agentrail/contracts": "workspace:*",
-        "@hono/node-server": "^2.1.11",
-        "ajv": "^8.20.0",
-        "dockerode": "^5.0.1",
-        "hono": "^4.13.21",
-        "kysely": "^0.29.9",
-        "yaml": "^2.9.1",
+        "@hono/node-server": "2.1.11",
+        "ajv": "8.20.0",
+        "dockerode": "5.0.1",
+        "hono": "4.13.21",
+        "kysely": "0.29.9",
+        "yaml": "2.9.1",
       },
       "devDependencies": {
-        "@types/dockerode": "^4.0.2",
+        "@types/dockerode": "4.0.2",
       },
     },
   },
@@ -2393,10 +2393,6 @@
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
     "zod-to-json-schema": ["zod-to-json-schema@3.25.2", "", { "peerDependencies": { "zod": "^3.25.28 || ^4" } }, "sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA=="],
-
-    "@agentrail/store/kysely": ["kysely@0.28.20", "", {}, "sha512-D7rXCs0Psxq2hqjg15PGzk/k2bsWY1ohT9o/Xzl8SzgWExT6GiHCz4Z0NP1z5uOE3WBG7gJ46kYdgLYCOlaLoA=="],
-
-    "@agentrail/web/@types/react": ["@types/react@19.3.0", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg=="],
 
     "@babel/core/semver": ["semver@6.3.2", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ=="],
 

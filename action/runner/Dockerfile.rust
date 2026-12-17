@@ -31,3 +31,4 @@ ENV PATH="/usr/local/cargo/bin:${PATH}" \
 ENV HOME=/tmp \
     CARGO_TARGET_DIR=/tmp/cargo-target \
     CARGO_NET_OFFLINE=true
+USER 65534:65534

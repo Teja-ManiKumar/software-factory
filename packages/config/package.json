@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@agentrail/contracts": "workspace:*",
-    "tar-stream": "^2.1.4",
+    "tar-stream": "2.2.0",
     "yaml": "2.9.1"
   },
   "devDependencies": {

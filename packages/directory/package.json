@@ -13,7 +13,7 @@
     "@agentrail/store": "workspace:*",
     "@agentrail/workflow": "workspace:*",
     "@xmldom/xmldom": "0.9.12",
-    "ajv": "^8.20.0",
+    "ajv": "8.20.0",
     "xml-crypto": "6.4.0"
   },
   "devDependencies": {
