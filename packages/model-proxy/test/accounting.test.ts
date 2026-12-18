@@ -209,6 +209,59 @@ describe("a successful answer with no usage is charged the reserved worst case",
     });
     expect(cancelled || h.registry.summary("run-1")?.tokens === 59).toBe(true);
   });
+
+  it("settles the reservation instead of leaking it when a non-SSE response body errors mid-read", async () => {
+    const h = harness(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"partial":'));
+              controller.error(new Error("upstream reset mid-body"));
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+    const token = await h.registry.issue(grant({ budget: { maxTokens: 2 * (EST_INPUT + 50) } }));
+    const res = await h.handler(chat(token));
+    expect(res.status).toBe(502);
+    expect(h.records.at(-1)).toMatchObject({
+      outcome: "upstream_error",
+      status: 200,
+      streamed: false,
+      usageBasis: "reserved",
+      usage: { inputTokens: EST_INPUT, outputTokens: 50, cacheTokens: 0 },
+    });
+    expect(h.registry.summary("run-1")?.tokens).toBe(EST_INPUT + 50);
+    // Reservation was settled rather than leaked, so a second request fits in the remaining budget.
+    expect(h.registry.reserve("run-1", "test-model", EST_INPUT, 50, "openai").ok).toBe(true);
+  });
+
+  it("releases the reservation at zero when a non-SSE 5xx response body errors mid-read", async () => {
+    const h = harness(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(new Error("upstream 500 truncated"));
+            },
+          }),
+          { status: 500, headers: { "content-type": "application/json" } },
+        ),
+    );
+    const token = await h.registry.issue(grant({ budget: { maxTokens: EST_INPUT + 50 } }));
+    const res = await h.handler(chat(token));
+    expect(res.status).toBe(502);
+    expect(h.records.at(-1)).toMatchObject({
+      outcome: "upstream_error",
+      status: 500,
+      usageBasis: "reported",
+      usage: { inputTokens: 0, outputTokens: 0, cacheTokens: 0 },
+    });
+    expect(h.registry.summary("run-1")?.tokens).toBe(0);
+    expect(h.registry.reserve("run-1", "test-model", EST_INPUT, 50, "openai").ok).toBe(true);
+  });
 });
 
 describe("what is still charged as reported", () => {

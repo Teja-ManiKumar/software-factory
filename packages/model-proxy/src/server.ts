@@ -20,7 +20,7 @@ export interface RunningProxy {
   close: (opts?: { drainMs?: number }) => Promise<void>;
 }
 
-function toRequest(req: IncomingMessage, origin: string): Request {
+function toRequest(req: IncomingMessage, origin: string, signal: AbortSignal): Request {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) {
     if (v === undefined) continue;
@@ -29,23 +29,41 @@ function toRequest(req: IncomingMessage, origin: string): Request {
   }
   const method = req.method ?? "GET";
   const hasBody = method !== "GET" && method !== "HEAD";
-  const init: RequestInit & { duplex?: "half" } = { method, headers };
+  const init: RequestInit & { duplex?: "half" } = { method, headers, signal };
   if (hasBody) {
     init.body = Readable.toWeb(req) as unknown as NonNullable<RequestInit["body"]>;
     init.duplex = "half";
   }
-  const ac = new AbortController();
-  abortOnClientDrop(req, ac);
-  init.signal = ac.signal;
   return new Request(new URL(req.url ?? "/", origin).href, init);
 }
 
-function abortOnClientDrop(req: IncomingMessage, ac: AbortController): void {
-  // `aborted` fires when the client drops the connection before the request finished.
-  req.on("aborted", () => ac.abort());
+function abortOnClientDrop(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ac: AbortController,
+): () => void {
+  const socket = req.socket;
+  const abort = (): void => {
+    if (!res.writableFinished) ac.abort();
+  };
+  // `req` "aborted" stops firing once the request body is read; watch response/socket close too.
+  req.once("aborted", abort);
+  res.once("close", abort);
+  socket?.once("close", abort);
+  if (res.destroyed || socket?.destroyed) abort();
+  return () => {
+    req.off("aborted", abort);
+    res.off("close", abort);
+    socket?.off("close", abort);
+  };
 }
 
 async function writeResponse(res: ServerResponse, response: Response): Promise<void> {
+  const socket = res.socket;
+  if (res.destroyed || res.writableEnded || socket?.destroyed) {
+    await response.body?.cancel().catch(() => {});
+    return;
+  }
   const headers: Record<string, string> = {};
   response.headers.forEach((v, k) => {
     headers[k] = v;
@@ -64,24 +82,35 @@ async function writeResponse(res: ServerResponse, response: Response): Promise<v
     void reader.cancel().catch(() => {});
   };
   // Bun does not emit `close` on the response when the client drops, but it does on the socket.
-  res.on("close", gone);
-  res.socket?.on("close", gone);
+  res.once("close", gone);
+  socket?.once("close", gone);
+  if (res.destroyed || socket?.destroyed) gone();
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done || clientGone) break;
       if (!res.write(value)) {
         await new Promise<void>((resolve) => {
-          res.once("drain", resolve);
-          res.once("close", resolve);
-          res.socket?.once("close", resolve);
+          const resume = (): void => {
+            res.off("drain", resume);
+            res.off("close", resume);
+            socket?.off("close", resume);
+            resolve();
+          };
+          res.once("drain", resume);
+          res.once("close", resume);
+          socket?.once("close", resume);
+          if (clientGone || res.destroyed || socket?.destroyed) resume();
         });
       }
     }
   } catch {
     // The stream failed after headers went out; the best we can do is close the socket.
+  } finally {
+    res.off("close", gone);
+    socket?.off("close", gone);
   }
-  res.end();
+  if (!res.writableEnded && !res.destroyed) res.end();
 }
 
 /**
@@ -106,13 +135,18 @@ export async function serveProxy(
     open += 1;
     req.socket.setNoDelay(true);
     const origin = `http://${hostname}`;
-    handler(toRequest(req, origin))
+    const ac = new AbortController();
+    const cleanup = abortOnClientDrop(req, res, ac);
+    handler(toRequest(req, origin, ac.signal))
       .then((response) => writeResponse(res, response))
       .catch(() => {
-        if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
-        res.end('{"type":"error","error":{"type":"api_error","message":"proxy error"}}');
+        if (!res.writableEnded && !res.destroyed) {
+          if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
+          res.end('{"type":"error","error":{"type":"api_error","message":"proxy error"}}');
+        }
       })
       .finally(() => {
+        cleanup();
         open -= 1;
         if (open === 0) drained?.();
       });

@@ -380,7 +380,9 @@ export function createModelProxy(opts: ProxyOptions): (req: Request) => Promise<
     else headers.set("authorization", `Bearer ${upstream.apiKey}`);
 
     const abort = new AbortController();
-    req.signal.addEventListener("abort", () => abort.abort(), { once: true });
+    const onReqAbort = () => abort.abort();
+    if (req.signal.aborted) abort.abort();
+    else req.signal.addEventListener("abort", onReqAbort, { once: true });
 
     let finished = false;
     /**
@@ -397,6 +399,7 @@ export function createModelProxy(opts: ProxyOptions): (req: Request) => Promise<
     ): void => {
       if (finished) return;
       finished = true;
+      req.signal.removeEventListener("abort", onReqAbort);
       const answered = status >= 200 && status < 300;
       const charge = reservation
         ? chargeFor(reservation, answered && route.billable, reported, final)
@@ -423,7 +426,7 @@ export function createModelProxy(opts: ProxyOptions): (req: Request) => Promise<
       if (bodyBytes) init.body = bodyBytes as unknown as WebBody;
       res = await doFetch(target.href, init);
     } catch {
-      finish(502, "upstream_error", false, undefined, false);
+      finish(502, req.signal.aborted ? "client_closed" : "upstream_error", false, undefined, false);
       return jsonError(502, "api_error", "upstream unreachable");
     }
 
@@ -439,7 +442,19 @@ export function createModelProxy(opts: ProxyOptions): (req: Request) => Promise<
     }
 
     if (!isSse) {
-      const buf = new Uint8Array(await res.arrayBuffer());
+      let buf: Uint8Array;
+      try {
+        buf = new Uint8Array(await res.arrayBuffer());
+      } catch {
+        finish(
+          res.status,
+          req.signal.aborted ? "client_closed" : "upstream_error",
+          false,
+          undefined,
+          false,
+        );
+        return jsonError(502, "api_error", "upstream response failed");
+      }
       let usage: Usage | undefined;
       try {
         usage = extractUsage(provider, JSON.parse(new TextDecoder().decode(buf)));
