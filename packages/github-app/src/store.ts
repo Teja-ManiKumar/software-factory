@@ -10,7 +10,7 @@ import {
   unlink,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import type { AppCredentials, AppSummary } from "./credentials.ts";
 import { summarize } from "./credentials.ts";
 import { randomHex } from "./random.ts";
@@ -87,11 +87,15 @@ export function defaultCredentialDir(
   platform: string = process.platform,
 ): string {
   if (platform === "win32") {
-    return join(env.APPDATA ?? join(home, "AppData", "Roaming"), "agentrail", "github-apps");
+    return win32.join(
+      env.APPDATA ?? win32.join(home, "AppData", "Roaming"),
+      "agentrail",
+      "github-apps",
+    );
   }
   const xdg = env.XDG_CONFIG_HOME;
-  const base = xdg?.startsWith("/") ? xdg : join(home, ".config");
-  return join(base, "agentrail", "github-apps");
+  const base = xdg?.startsWith("/") ? xdg : posix.join(home, ".config");
+  return posix.join(base, "agentrail", "github-apps");
 }
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
@@ -729,6 +733,7 @@ function parseEntry(text: string, path: string): Result<Entry, GitHubAppError> {
 }
 
 async function chmodDir(dir: string): Promise<void> {
+  if (process.platform === "win32") return;
   const handle = await open(dir, constants.O_RDONLY);
   try {
     await handle.chmod(0o700);

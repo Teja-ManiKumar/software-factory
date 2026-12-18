@@ -199,6 +199,9 @@ describe("fileCredentialStore", () => {
     );
     expect(
       defaultCredentialDir({ APPDATA: "C:\\Users\\u\\AppData\\Roaming" }, "C:\\Users\\u", "win32"),
-    ).toContain("agentrail");
+    ).toBe("C:\\Users\\u\\AppData\\Roaming\\agentrail\\github-apps");
+    expect(defaultCredentialDir({}, "C:\\Users\\u", "win32")).toBe(
+      "C:\\Users\\u\\AppData\\Roaming\\agentrail\\github-apps",
+    );
   });
 });
